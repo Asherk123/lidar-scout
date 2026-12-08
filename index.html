@@ -2,7 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><title>LiDAR Scout</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#14181c">
-<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="LiDAR Scout">
 <link rel="stylesheet" href="lib/leaflet.css">
 <script src="lib/leaflet.js"></script>
 <script src="lib/LercDecode.min.js"></script>
@@ -57,6 +58,9 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
 #v3{display:none;position:fixed;inset:0;z-index:3000;background:#0b0e11;touch-action:none}#v3.open{display:block}#gl{width:100%;height:100%;display:block}
 #x3{position:absolute;top:calc(10px + var(--st));right:10px}
 #v3 label{position:absolute;left:12px;right:12px;bottom:calc(16px + var(--sb));display:flex;gap:10px;align-items:center;color:#fff;background:#14181ccc;padding:10px 14px;border-radius:14px}#v3 label input{flex:1}
+#modes{display:none;position:absolute;z-index:1002;left:50%;transform:translateX(-50%);bottom:calc(92px + var(--sb));background:var(--bg);border-radius:16px;padding:6px;min-width:170px}
+#modes.open{display:block}#modes button{display:block;width:100%;padding:13px 16px;background:none;border:0;text-align:left;border-radius:11px;font-size:15px}#modes button.on{background:var(--acc);color:#14181c;font-weight:700}
+#bMode{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 </style></head><body>
 <div id="map"></div><div id="bar"></div><div id="status"></div>
 <button class="fab" id="bSearch" aria-label="Search">⌕</button>
@@ -87,9 +91,10 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
   <div id="leadList"></div>
   <label><span>Opacity</span><input id="op" type="range" min="0" max="1" step="0.05" value="1"></label>
   <label><span>Detail</span><input id="gain" type="range" min="0.2" max="3" step="0.1" value="1"></label>
-  <label><button id="bExport" type="button">Export pins (GeoJSON)</button></label>
+  <label><button id="bExport" type="button">Save pins to a file</button> <button id="bImport" type="button">Import pins</button><input id="fImport" type="file" hidden></label>
   <small>Tap the map for elevation, land owner and pinning. Lower Opacity to blend LiDAR over the chosen map.</small>
 </div>
+<div id="modes"></div>
 <div id="nav">
   <button id="bLayers"><i>▤</i>Layers</button>
   <button id="bShare"><i>↗</i>Share</button>
@@ -431,15 +436,15 @@ async function fetchGrid(keys, v, signal) {
   z.fill(z[first], 0, first);
   return {z, ok, w: v.w, h: v.h, res: v.res, bounds: v.b, name: good.filter(s => s.used > n * 0.01).map(s => SRC[s.key].name).join(', ')};
 }
-let ctl = null;
+let ctl = null; const PAD = 0.5;
 async function load() {
   if (ctl) ctl.abort();
   if (MODES[mode][0] === 'off') return;
   const zoom = map.getZoom(), pick = $('src').value;
   if (zoom < 11) { say('Zoom in to load LiDAR'); return; }
   const signal = (ctl = new AbortController()).signal;
-  const b = map.getBounds().pad(0.15), sz = map.getSize();
-  const k = Math.min(Math.min(devicePixelRatio, 2) * 1.3, 1400 / Math.max(sz.x, sz.y));
+  // fetch twice the screen in each direction, so panning stays inside what is loaded; the next area loads in the background before the edge is reached
+  const b = map.getBounds().pad(PAD), sz = map.getSize(), k = (1 + 2 * PAD) * Math.min(Math.min(devicePixelRatio, 2), 2200 / ((1 + 2 * PAD) * Math.max(sz.x, sz.y)));
   const w = Math.round(sz.x * k), h = Math.round(sz.y * k), sw = P.project(b.getSouthWest()), ne = P.project(b.getNorthEast());
   const v = {sw, ne, w, h, b, res: (ne.x - sw.x) / w * Math.cos(b.getCenter().lat * RAD)};
   const local = ['ky', 'in', ...(zoom >= 18 && native && native.tiles ? ['oh125'] : []), ...(zoom >= 16 ? ['oh21'] : []), 'oh'].filter(s => SRC[s].box.intersects(b));
@@ -453,7 +458,7 @@ async function load() {
   say(err.message + ' — move the map to retry');
 }
 // reload only when the view has left what is already loaded
-const stale = () => !grid || grid.zoom !== map.getZoom() || grid.pick !== $('src').value || !grid.bounds.contains(map.getBounds());
+const stale = () => !grid || grid.zoom !== map.getZoom() || grid.pick !== $('src').value || !grid.bounds.contains(map.getBounds().pad(0.15));
 
 // ---------- drawing ----------
 const MODES = [['slrm', 'SLRM'], ['svf', 'SVF'], ['hill', 'Hillshade'], ['slope', 'Slope'], ['find', 'Detect'], ['off', 'Map only']];
@@ -468,13 +473,14 @@ function paint(g0, gray, rings) {
   c.toBlob(blob => {
     const old = overlay;
     overlay = L.imageOverlay(URL.createObjectURL(blob), bounds, {pane: 'relief', opacity: +$('op').value, attribution: name}).addTo(map);
-    if (old) overlay.once('load', () => { URL.revokeObjectURL(old._url); old.remove(); });
+    // Android WebView sometimes leaves a freshly loaded image unpainted inside the clipped pane until the map moves; nudging opacity forces the repaint
+    overlay.once('load', () => { if (old) { URL.revokeObjectURL(old._url); old.remove(); } pane.style.opacity = pane.style.opacity === '0.999' ? '' : '0.999'; });
   });
 }
 function draw() {
   const g0 = grid; if (!g0 || MODES[mode][0] === 'off') return;
   const m = MODES[mode][0], gain = +$('gain').value, sh = k => shade(k, g0.z, g0.w, g0.h, g0.res, gain);
-  if (m !== 'find') { say(''); return paint(g0, sh(m)); }
+  if (m !== 'find') { if (/LiDAR|3DEP|tiles|Analysing/.test($('status').textContent)) say(''); return paint(g0, sh(m)); }
   if (g0.res > 1.6) { say('Zoom in closer to detect pits and mounds', 4000); return paint(g0, sh('slrm')); }
   if (!g0.cands) {                                   // 1-3 s of maths: let the status paint first
     say('Analysing terrain…');
@@ -487,7 +493,22 @@ function draw() {
   say(`${pits} pits (red), ${g0.shown.length - pits} mounds (yellow)${g0.modern ? '' : g0.modernFail ? ' — modern features not filtered' : ' — filtering modern features…'}`, 7000);
 }
 // present-day roads, buildings, rail, water and quarries from OpenStreetMap, as polylines in grid pixels, to discard candidates beside them
-const OVERPASS = 'https://overpass-api.de/api/interpreter?data=';
+// the main Overpass server is often busy or refuses, so try mirrors first to last
+const OVERPASS = ['https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+async function overpass(q, signal) {
+  let err;
+  for (const u of OVERPASS) {
+    const c = new AbortController(), stop = () => c.abort(), timer = setTimeout(stop, 10000);
+    if (signal) signal.addEventListener('abort', stop);
+    try { return await getJSON(u + '?data=' + encodeURIComponent(q), c.signal); } catch (e) { if (signal && signal.aborted) throw e; err = e; } finally { clearTimeout(timer); }
+  }
+  throw err;
+}
+// The National Register server no longer sends a CORS header, so it is read the old way, as a script (JSONP). That runs whatever nps.gov returns: acceptable for a US government host, not for arbitrary ones.
+const jsonp = u => new Promise((ok, no) => {
+  const n = 'cb' + Math.random().toString(36).slice(2), el = document.createElement('script'), end = () => { delete window[n]; el.remove(); clearTimeout(t); }, t = setTimeout(() => { end(); no(new Error('timeout')); }, 20000);
+  window[n] = j => { end(); ok(j); }; el.onerror = () => { end(); no(new Error('failed')); }; el.src = u + '&callback=' + n; document.head.append(el);
+});
 const toPx = (g, lat, lng) => {
   const a = P.project(g.bounds.getNorthWest()), b = P.project(g.bounds.getSouthEast()), p = P.project(L.latLng(lat, lng));
   return [(p.x - a.x) / (b.x - a.x) * g.w, (a.y - p.y) / (a.y - b.y) * g.h];
@@ -497,7 +518,7 @@ async function loadModern(g) {
   const b = g.bounds, bb = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(4)).join(',');
   try {
     const q = `[out:json][timeout:25];(way[highway](${bb});way[railway](${bb});way[building](${bb});way[waterway](${bb});way[natural=water](${bb});way[landuse~"quarry|landfill|construction"](${bb}););out geom 6000;`;
-    g.modern = (await getJSON(OVERPASS + encodeURIComponent(q))).elements.filter(e => e.geometry).map(e => {
+    g.modern = (await overpass(q)).elements.filter(e => e.geometry).map(e => {
       const pts = e.geometry.map(p => toPx(g, p.lat, p.lon)), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), n = pts.length;
       return {pts, closed: n > 3 && pts[0][0] === pts[n - 1][0] && pts[0][1] === pts[n - 1][1], x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys)};
     });
@@ -524,8 +545,16 @@ let timer; map.on('moveend', () => {
   const c = map.getCenter(); localStorage.view = `${c.lat.toFixed(5)},${c.lng.toFixed(5)},${map.getZoom()}`;
 });
 const showRelief = () => { const off = MODES[mode][0] === 'off'; pane.style.display = off ? 'none' : ''; $('bar').style.display = off || !cmp ? 'none' : ''; };
-$('bMode').onclick = () => { mode = (mode + 1) % MODES.length; $('bMode').textContent = MODES[mode][1]; showRelief();
-  if (MODES[mode][0] === 'off') say('Map only — tap again for LiDAR', 3000); else if (stale()) load(); else draw(); };
+const setMode = i => { mode = i; $('bMode').textContent = MODES[mode][1]; $('modes').classList.remove('open'); showRelief();
+  if (MODES[mode][0] === 'off') say('Map only', 2000); else if (stale()) load(); else draw(); };
+// tap steps to the next view; press and hold lists them all
+MODES.forEach((m, i) => { const b = document.createElement('button'); b.textContent = m[1]; b.onclick = () => setMode(i); $('modes').append(b); });
+let held = false, holdT;
+$('bMode').onpointerdown = () => { held = false; holdT = setTimeout(() => { held = true; [...$('modes').children].forEach((b, i) => b.classList.toggle('on', i === mode)); $('modes').classList.add('open'); }, 450); };
+$('bMode').onpointerup = $('bMode').onpointerleave = $('bMode').onpointercancel = () => clearTimeout(holdT);
+$('bMode').oncontextmenu = e => e.preventDefault();
+$('bMode').onclick = () => { if (held) return; if ($('modes').classList.contains('open')) return $('modes').classList.remove('open'); setMode((mode + 1) % MODES.length); };
+map.on('click movestart', () => $('modes').classList.remove('open'));
 $('gain').onchange = draw;
 $('src').onchange = load;
 $('op').oninput = () => overlay && overlay.setOpacity(+$('op').value);
@@ -575,10 +604,10 @@ async function loadSites() {
   const bb = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(4)).join(',');
   say('Loading known sites (can take 20 s)…'); sites.clearLayers();
   const jobs = [
-    getJSON(OVERPASS + encodeURIComponent(`[out:json][timeout:20];nwr[historic](${bb});out center 300;`), signal).then(j => j.elements.map(e => {
+    overpass(`[out:json][timeout:20];nwr[historic](${bb});out center 300;`, signal).then(j => j.elements.map(e => {
       const t = e.tags || {}; dot(e.center ? [e.center.lat, e.center.lon] : [e.lat, e.lon], '#b46cff', `${t.name || 'Unnamed'} — ${t.historic}${t.start_date ? ', ' + t.start_date : ''} (OpenStreetMap)`); })),
-    getJSON('https://mapservices.nps.gov/arcgis/rest/services/cultural_resources/nrhp_locations/MapServer/0/query?outFields=RESNAME,ResType,Address,City&' + env, signal)
-      .then(j => j.features.map(f => { const p = f.properties, [x, y] = f.geometry.coordinates;
+    jsonp('https://mapservices.nps.gov/arcgis/rest/services/cultural_resources/nrhp_locations/MapServer/0/query?outFields=RESNAME,ResType,Address,City&' + env.replace('f=geojson', 'f=json'))
+      .then(j => signal.aborted ? [] : j.features.map(f => { const p = f.attributes, {x, y} = f.geometry;
         dot([y, x], '#e8b34b', `${p.RESNAME} — ${p.ResType || 'listing'}, ${[p.Address, p.City].filter(Boolean).join(', ')} (National Register; point may be approximate)`); })),
     !SRC.in.box.intersects(b) ? [] : getJSON("https://gisdata.in.gov/server/rest/services/Hosted/IDNR_Historic_Structures/FeatureServer/0/query?where=" + encodeURIComponent("rating='Demolished'") + '&outFields=historicname&resultRecordCount=500&' + env, signal)
       .then(j => j.features.map(f => { const [x, y] = f.geometry.coordinates; dot([y, x], '#ff5a3c', `${f.properties.historicname || 'Unnamed structure'} — demolished (Indiana historic structures survey)`); }))
@@ -689,8 +718,25 @@ $('dlg').onclose = () => {
 $('bExport').onclick = () => {
   if (!pins.length) return say('No pins to export yet', 3000);
   const json = JSON.stringify({type: 'FeatureCollection', features: pins.map(p => ({type: 'Feature', geometry: {type: 'Point', coordinates: [p.lon, p.lat]}, properties: {note: p.note, time: p.time}}))}, null, 1);
-  if (native) return native.share(json, 'LiDAR Scout pins');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/geo+json'})); a.download = 'lidar-scout-pins.geojson'; a.click();
+  const name = 'lidar-scout-pins-' + new Date().toISOString().slice(0, 10) + '.geojson';
+  if (native && native.save) return native.save(name, json);      // system "save to" picker: Downloads, Drive…
+  if (native) return native.share(json, 'LiDAR Scout pins');       // older shell: text through the share sheet
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/geo+json'})); a.download = name; a.click();
+};
+// import adds pins from a file saved above (or any GeoJSON points); ones already on the map are skipped
+$('bImport').onclick = () => $('fImport').click();
+$('fImport').onchange = async () => {
+  const f = $('fImport').files[0]; $('fImport').value = ''; if (!f) return;
+  try {
+    let n = 0;
+    for (const ft of JSON.parse(await f.text()).features) {
+      if (!ft.geometry || ft.geometry.type !== 'Point') continue;
+      const [lon, lat] = ft.geometry.coordinates, pr = ft.properties || {}, q = {lat: +lat, lon: +lon, note: String(pr.note || pr.name || 'Imported pin').slice(0, 200), time: pr.time};
+      if (!isFinite(q.lat) || !isFinite(q.lon) || Math.abs(q.lat) > 90 || pins.some(o => o.lat === q.lat && o.lon === q.lon && o.note === q.note)) continue;
+      pins.push(q); addPin(q); n++;
+    }
+    save(); say(n + ' pin' + (n === 1 ? '' : 's') + ' imported', 4000);
+  } catch { say('That file is not a pins file', 4000); }
 };
 // ---------- 3D: the loaded elevation as a lit mesh wearing the current relief; one finger orbits, two fingers zoom ----------
 var lastCanvas;
@@ -755,6 +801,7 @@ $('ex').oninput = () => { $('exv').textContent = $('ex').value; gl3 && gl3.draw(
 }
 // Android back button: close whatever is open; false tells the shell to leave the app
 function closeTop() {
+  if ($('modes').classList.contains('open')) { $('modes').classList.remove('open'); return true; }
   if (gl3) { close3d(); return true; }
   if ($('dlg').open) { $('dlg').close(''); return true; }
   if ($('search').style.display === 'block') { $('search').style.display = 'none'; return true; }
