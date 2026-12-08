@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LiDAR Scout</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14181c">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="lib/leaflet.css">
+<script src="lib/leaflet.js"></script>
+<script src="lib/LercDecode.min.js"></script>
+<script src="lib/geotiff.js"></script>
+<style>
+:root{--bg:#14181cf2;--btn:#2a3138;--acc:#e8b34b;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
+html,body,#map{height:100%;margin:0;background:#14181c}
+body{font:14px system-ui,sans-serif;color:#eee;overflow:hidden}
+button,select,input{font:inherit;color:#eee}
+.fab{position:absolute;z-index:1000;width:46px;height:46px;border-radius:50%;border:0;background:var(--bg);font-size:20px;box-shadow:0 1px 5px #0008}
+#bSearch{top:calc(10px + var(--st));left:10px} #bLoc{right:10px;bottom:calc(92px + var(--sb))} #bPin{right:10px;bottom:calc(148px + var(--sb))}
+#search{position:absolute;z-index:1001;top:calc(10px + var(--st));left:64px;right:10px;max-width:420px;display:none;margin:0}
+#search input{width:100%;box-sizing:border-box;height:46px;border-radius:23px;border:0;background:var(--bg);padding:0 16px;outline:0}
+#hits{background:var(--bg);border-radius:12px;margin-top:6px;overflow:hidden}
+#hits div{padding:10px 14px;border-top:1px solid #fff1}
+#status{position:absolute;top:calc(66px + var(--st));left:50%;transform:translateX(-50%);z-index:1000;background:var(--bg);
+  padding:6px 12px;border-radius:99px;font-size:13px;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
+#status:empty{display:none}
+#nav{position:absolute;z-index:1000;left:10px;right:10px;bottom:calc(10px + var(--sb));max-width:460px;margin:auto;height:64px;
+  background:var(--bg);border-radius:32px;display:flex;align-items:center;justify-content:space-around;box-shadow:0 1px 6px #0008}
+#nav button{background:none;border:0;display:grid;justify-items:center;gap:2px;font-size:11px;min-width:56px;padding:4px}
+#nav button i{font-style:normal;font-size:20px;line-height:22px}
+#nav button.on{color:var(--acc)}
+#nav #bMode{background:var(--acc);color:#14181c;width:68px;height:68px;border-radius:50%;font-weight:700;margin-top:-10px;place-content:center;font-size:13px}
+.sheet{position:absolute;z-index:1000;left:10px;right:10px;bottom:calc(84px + var(--sb));max-width:460px;margin:auto;background:var(--bg);
+  border-radius:16px;padding:12px;display:none;gap:10px;grid-template-columns:minmax(0,1fr);box-shadow:0 1px 6px #0008}
+.sheet.open{display:grid}
+.sheet label{display:flex;gap:8px;align-items:center}
+.sheet select,.sheet button{background:var(--btn);border:0;border-radius:8px;padding:8px;min-height:40px;flex:1;min-width:0}
+.sheet option,.sheet optgroup{background:#2a3138;color:#eee}
+.sheet input[type=range]{flex:1;accent-color:var(--acc)}
+.sheet input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+.sheet span{min-width:64px}
+#bar{position:absolute;top:0;bottom:0;width:44px;margin-left:-22px;z-index:900;cursor:ew-resize;touch-action:none}
+#bar::before{content:"";position:absolute;left:20px;top:0;bottom:0;width:4px;background:#fff;box-shadow:0 0 4px #000}
+#bar::after{content:"‹ ›";position:absolute;top:48%;left:0;width:44px;height:44px;line-height:42px;text-align:center;border-radius:50%;
+  background:#fff;color:#14181c;font-size:18px;font-weight:700;box-shadow:0 0 4px #000}
+dialog{background:#1c2227;color:#eee;border:0;border-radius:14px;padding:16px;width:min(320px,80vw)}
+dialog::backdrop{background:#0008}
+dialog input{width:100%;box-sizing:border-box;background:var(--btn);border:0;border-radius:8px;padding:10px;margin:10px 0}
+dialog button{background:var(--btn);border:0;border-radius:8px;padding:10px 16px}
+dialog button[value=ok]{background:var(--acc);color:#14181c}
+.leaflet-popup-content{margin:10px 12px;line-height:1.4}
+.leaflet-popup-content button{color:#000;background:#eee;border:1px solid #999;border-radius:6px;padding:6px 10px;margin:6px 6px 0 0}
+.leaflet-control-attribution{font-size:9px;max-width:60vw;white-space:nowrap;overflow:hidden}
+.leaflet-bottom{bottom:calc(80px + var(--sb))}
+#leadList{display:none;max-height:38vh;overflow:auto}#leadList.open{display:block}#leadList div{padding:9px 4px;border-top:1px solid #fff2}
+</style></head><body>
+<div id="map"></div><div id="bar"></div><div id="status"></div>
+<button class="fab" id="bSearch" aria-label="Search">⌕</button>
+<form id="search"><input id="q" placeholder="Town, address, place…" enterkeyhint="search"><div id="hits"></div></form>
+<button class="fab" id="bLoc" aria-label="My location">◎</button>
+<button class="fab" id="bPin" aria-label="Pin the map centre">⚑</button>
+
+<div class="sheet" id="layers">
+  <label><span>Map</span><select id="base">
+    <option value="sat">Satellite</option>
+    <optgroup label="Historic maps">
+      <option value="h1">USGS topo, before 1930</option><option value="h2">USGS topo, 1930–1970</option>
+      <option value="oh15">Ohio 15-minute topo (c.1900–1950)</option></optgroup>
+    <optgroup label="Hamilton County aerial photos">
+      <option value="a8">1932</option><option value="a7">1938</option><option value="a6">1950</option><option value="a5">1956</option>
+      <option value="a4">1962</option><option value="a3">1968</option><option value="a2">1975</option><option value="a0">1990</option></optgroup>
+    <optgroup label="Modern"><option value="topo">USGS topo, recent editions</option><option value="osm">Street map</option></optgroup>
+  </select></label>
+  <label><span>LiDAR</span><select id="src">
+    <option value="auto">Auto (fast; Ohio 2021 when zoomed in)</option><option value="oh21">Ohio 2021, 1 m (sharpest)</option>
+    <option value="oh">Ohio 2006–08, 2.5 ft</option><option value="ky">Kentucky 2 ft</option><option value="in">Indiana 1 ft</option>
+    <option value="usgs">USGS 3DEP service (slow, anywhere in US)</option></select></label>
+  <label><input id="labels" type="checkbox" checked> Roads and place names on top</label>
+  <label><input id="leads" type="checkbox" checked> Research leads (green; grey = keep away) <button id="bLeads" type="button">List</button></label>
+  <div id="leadList"></div>
+  <label><span>Opacity</span><input id="op" type="range" min="0" max="1" step="0.05" value="1"></label>
+  <label><span>Detail</span><input id="gain" type="range" min="0.2" max="3" step="0.1" value="1"></label>
+  <label><button id="bExport" type="button">Export pins (GeoJSON)</button></label>
+  <small>Tap the map for elevation, land owner and pinning. Lower Opacity to blend LiDAR over the chosen map.</small>
+</div>
+<div id="nav">
+  <button id="bLayers"><i>▤</i>Layers</button>
+  <button id="bShare"><i>↗</i>Share</button>
+  <button id="bMode">SLRM</button>
+  <button id="bSites"><i>⌂</i>Sites</button>
+  <button id="bCmp" class="on"><i>◧</i>Slide</button>
+</div>
+<dialog id="dlg"><form method="dialog"><b>Pin this spot</b><input id="note" placeholder="What did you see?" maxlength="200">
+  <button value="ok">Save</button> <button value="cancel">Cancel</button></form></dialog>
+<script>
+const $ = id => document.getElementById(id), P = L.CRS.EPSG3857, RAD = Math.PI / 180;
+let sayT; const say = (m, ms) => { $('status').textContent = m; clearTimeout(sayT); if (ms) sayT = setTimeout(() => $('status').textContent = '', ms); };
+const getJSON = (u, signal) => fetch(u, {signal}).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+
+// ---------- map ----------
+const view = (location.hash.slice(1) || localStorage.view || '').split(',').map(Number);
+const [lat, lon, z] = view.length === 3 && view.every(isFinite) ? view : [39.09, -84.53, 14];
+const map = L.map('map', {zoomControl: false, maxZoom: 20}).setView([lat, lon], z);
+L.control.scale({position: 'bottomleft'}).addTo(map);
+// dynamic ArcGIS services drawn as 512 px tiles: build(q) turns the bbox/size query into a full URL
+const Export = L.TileLayer.extend({
+  getTileUrl(c) {
+    const s = this.getTileSize();
+    const a = P.project(this._map.unproject([c.x * s.x, c.y * s.y], c.z)), b = P.project(this._map.unproject([(c.x + 1) * s.x, (c.y + 1) * s.y], c.z));
+    return this.options.build(`bbox=${a.x},${b.y},${b.x},${a.y}&bboxSR=3857&imageSR=3857&size=${s.x},${s.y}&format=jpg&f=image`);
+  }
+});
+const dyn = (build, attribution) => new Export('', {tileSize: 512, maxZoom: 20, build, attribution});
+// USGS Historical Topographic Map Collection (1884 onward), filtered by print year
+const HT = 'https://utility.arcgis.com/usrsvcs/servers/88d12190e2494ce89374311800af4c4a/rest/services/USGS_Historical_Topographic_Maps/ImageServer';
+const hist = where => dyn(q => `${HT}/exportImage?${q}&mosaicRule=` + encodeURIComponent(JSON.stringify(
+  {mosaicMethod: 'esriMosaicAttribute', sortField: 'Imprint_Year', sortValue: '0', ascending: true, where})), 'USGS Historical Topographic Map Collection, Esri');
+const CAGIS = 'https://cagisonline.hamilton-co.org/arcgis/rest/services/Countywide_Layers/historic_photos/MapServer';
+const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const bases = {
+  sat: L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics'}),
+  h1: hist('Imprint_Year<1930 AND Map_Scale<=63360'),
+  h2: hist('Imprint_Year BETWEEN 1930 AND 1970 AND Map_Scale<=31680'),
+  oh15: L.tileLayer('https://gis.ohiodnr.gov/image/rest/services/OIT_Services/USGS_DRG_MOS_62500/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 16, attribution: 'USGS 15-minute quads via Ohio DNR'}),
+  topo: L.tileLayer(esri + 'USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}', {maxZoom: 20, maxNativeZoom: 15, attribution: 'USGS topo via Esri'}),
+  osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap'})
+};
+for (const n of [8, 7, 6, 5, 4, 3, 2, 0]) bases['a' + n] = dyn(q => `${CAGIS}/export?${q}&layers=show:${n}`, 'Hamilton County CAGIS historic aerials');
+bases.sat.addTo(map);
+$('base').onchange = () => { Object.values(bases).forEach(b => b.remove()); bases[$('base').value].addTo(map); };
+const pane = map.createPane('relief'); pane.style.zIndex = 350;
+// roads + place names drawn above both the base map and the LiDAR, like a "hybrid" map
+const lp = map.createPane('labels'); lp.style.zIndex = 360; lp.style.pointerEvents = 'none';
+const labels = L.layerGroup(['World_Transportation', 'World_Boundaries_and_Places'].map(n =>
+  L.tileLayer(`${esri}Reference/${n}/MapServer/tile/{z}/{y}/{x}`, {pane: 'labels', maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri'})));
+$('labels').checked = localStorage.labels !== '0';
+($('labels').onchange = () => { localStorage.labels = $('labels').checked ? '1' : '0'; $('labels').checked ? labels.addTo(map) : labels.remove(); })();
+let overlay = null, grid = null;   // grid = last elevation fetch {z, ok, w, h, res, bounds, name, zoom, pick}
+
+// ---------- relief maths (pure; tested by selfTest below) ----------
+function boxBlur(z, w, h, r) {           // separable mean filter, O(n)
+  const t = new Float32Array(z.length), o = new Float32Array(z.length);
+  const pass = (a, b, n, m, step, stride) => {
+    for (let j = 0; j < m; j++) {
+      const base = j * stride; let s = 0, c = 0;
+      for (let i = -r; i < n; i++) {
+        const add = i + r, sub = i - r - 1;
+        if (add < n) { s += a[base + add * step]; c++; }
+        if (sub >= 0) { s -= a[base + sub * step]; c--; }
+        if (i >= 0) b[base + i * step] = s / c;
+      }
+    }
+  };
+  pass(z, t, w, h, 1, w); pass(t, o, h, w, w, 1);
+  return o;
+}
+const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], STEPS = [1, 2, 3, 5, 8, 12];
+// returns Uint8 gray per pixel. res = metres per pixel, gain = user "detail" multiplier
+function shade(mode, z, w, h, res, gain) {
+  const g = new Uint8ClampedArray(w * h);
+  if (mode === 'slrm') {                  // elevation minus local mean: keeps banks, ditches, foundations
+    const r = Math.max(2, Math.round(10 / res)), m = boxBlur(z, w, h, r);
+    const k = 127 * gain / 0.4;           // ±0.4 m fills the gray range at gain 1
+    for (let i = 0; i < g.length; i++) g[i] = 128 + (z[i] - m[i]) * k;
+    return g;
+  }
+  if (mode === 'svf') {                   // sky-view factor: enclosed spots (ditches, cellar holes, sunken roads) go dark
+    // ponytail: 8 directions x 6 samples out to 12 px, so the look shifts with zoom; RVT's 16 directions over a fixed 5-10 m is the upgrade
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, z0 = z[i]; let sum = 0;
+      for (let k = 0; k < 8; k++) {                  // plain indexed loops: this runs ~40 million times per view
+        const dx = DIRS[k][0], dy = DIRS[k][1], dl = dx && dy ? 1.4142 * res : res; let mt = 0;
+        for (let j = 0; j < 6; j++) {
+          const s = STEPS[j], xx = x + dx * s, yy = y + dy * s; if (xx < 0 || yy < 0 || xx >= w || yy >= h) break;
+          const t = (z[yy * w + xx] - z0) / (s * dl); if (t > mt) mt = t;
+        }
+        sum += mt / Math.sqrt(1 + mt * mt);   // sin of horizon angle
+      }
+      g[i] = 255 - sum / 8 * 255 * 4 * gain;
+    }
+    return g;
+  }
+  const zen = Math.PI / 4, cz = Math.cos(zen), sz = Math.sin(zen), az = [225, 270, 315, 360].map(a => a * RAD);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, xl = x ? i - 1 : i, xr = x < w - 1 ? i + 1 : i, yu = y ? i - w : i, yd = y < h - 1 ? i + w : i;
+    const dx = (z[xr] - z[xl]) / ((xr - xl) * res) * gain, dy = (z[yu] - z[yd]) / ((yd - yu) / w * res) * gain; // dy: north positive
+    if (mode === 'slope') { g[i] = 255 - Math.atan(Math.hypot(dx, dy)) * 2 / Math.PI * 255 * 2.5; continue; }
+    const hx = dx * 2, hy = dy * 2, n = Math.sqrt(1 + hx * hx + hy * hy); let s = 0;   // 2x exaggeration: the region is gentle
+    for (const a of az) s += Math.max(0, (cz - sz * (hx * Math.sin(a) + hy * Math.cos(a))) / n);
+    g[i] = s / az.length * 255 / cz * 0.9;
+  }
+  return g;
+}
+
+// ---------- candidate detection: closed pits and mounds ----------
+// Priority-flood (Barnes et al. 2014): how far each cell sits below the level at which water would spill out to the grid edge
+function fillDepth(z, w, h) {
+  const n = w * h, f = new Float32Array(n), seen = new Uint8Array(n), hk = new Float32Array(n), hi = new Int32Array(n); let hn = 0;
+  const push = (k, i) => { let c = hn++; while (c > 0) { const p = (c - 1) >> 1; if (hk[p] <= k) break; hk[c] = hk[p]; hi[c] = hi[p]; c = p; } hk[c] = k; hi[c] = i; };
+  const pop = () => {
+    const top = hi[0], k = hk[--hn], i = hi[hn]; let c = 0;
+    for (;;) { let m = 2 * c + 1; if (m >= hn) break; if (m + 1 < hn && hk[m + 1] < hk[m]) m++; if (hk[m] >= k) break; hk[c] = hk[m]; hi[c] = hi[m]; c = m; }
+    hk[c] = k; hi[c] = i; return top;
+  };
+  for (let i = 0; i < n; i++) { const x = i % w, y = (i / w) | 0; if (!x || !y || x === w - 1 || y === h - 1) { f[i] = z[i]; seen[i] = 1; push(z[i], i); } }
+  while (hn) {
+    const c = pop(), x = c % w, y = (c / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const nb = yy * w + xx; if (seen[nb]) continue;
+      seen[nb] = 1; f[nb] = Math.max(z[nb], f[c]); push(f[nb], nb);
+    }
+  }
+  for (let i = 0; i < n; i++) f[i] -= z[i];
+  return f;
+}
+// Closed hollows (cellar holes, wells, privies, borrow pits) and closed rises (mounds, rubble piles) of human scale.
+// ponytail: shape test is bounding-box fill, not true outline shape; open features (wall lines, roadbeds) are not found - read those by eye in SLRM
+function candidates(g) {
+  const {z, ok, w, h, res} = g, out = [], inv = new Float32Array(z.length), MIN = 0.25;
+  for (let i = 0; i < z.length; i++) inv[i] = -z[i];
+  for (const [kind, d] of [['pit', fillDepth(z, w, h)], ['mound', fillDepth(inv, w, h)]]) {
+    const lab = new Uint8Array(w * h), st = new Int32Array(w * h);
+    for (let s = 0; s < d.length; s++) {
+      if (lab[s] || d[s] < MIN) continue;
+      let sp = 0, area = 0, mx = 0, sx = 0, sy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, bad = false; st[sp++] = s; lab[s] = 1;
+      while (sp) {
+        const c = st[--sp], x = c % w, y = (c / w) | 0;
+        area++; sx += x; sy += y; if (d[c] > mx) mx = d[c]; if (!ok[c]) bad = true;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x && !lab[c - 1] && d[c - 1] >= MIN) { lab[c - 1] = 1; st[sp++] = c - 1; }
+        if (x < w - 1 && !lab[c + 1] && d[c + 1] >= MIN) { lab[c + 1] = 1; st[sp++] = c + 1; }
+        if (y && !lab[c - w] && d[c - w] >= MIN) { lab[c - w] = 1; st[sp++] = c - w; }
+        if (y < h - 1 && !lab[c + w] && d[c + w] >= MIN) { lab[c + w] = 1; st[sp++] = c + w; }
+      }
+      const m2 = area * res * res, bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+      if (bad || mx > 2 || m2 < 10 || m2 > 700 || Math.max(bw, bh) > 3 * Math.min(bw, bh) || area < 0.4 * bw * bh) continue;
+      out.push({kind, x: sx / area, y: sy / area, r: Math.sqrt(area / Math.PI), depth: mx, m2});
+    }
+  }
+  return out;
+}
+
+// ---------- UTM (for the USGS 1 m files, which are in NAD83 UTM) ----------
+// Easting/northing of every pixel centre of a Web-Mercator view. Rows share a latitude, so the trig is done once per row.
+function utmGrid(v, zone) {
+  const {w, h, sw, ne} = v, R = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), ep2 = e2 / (1 - e2), k0 = 0.9996, l0 = (zone * 6 - 183) * RAD;
+  const E = new Float64Array(w * h), N = new Float64Array(w * h);
+  for (let j = 0; j < h; j++) {
+    const p = Math.atan(Math.sinh((ne.y - (j + 0.5) * (ne.y - sw.y) / h) / R)), s = Math.sin(p), c = Math.cos(p), t = s / c;
+    const nu = R / Math.sqrt(1 - e2 * s * s), T = t * t, C = ep2 * c * c;
+    const M = R * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256) * p - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * p)
+      + (15 * e2 * e2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * p) - 35 * e2 ** 3 / 3072 * Math.sin(6 * p));
+    for (let i = 0; i < w; i++) {
+      const A = ((sw.x + (i + 0.5) * (ne.x - sw.x) / w) / R - l0) * c, A2 = A * A, q = j * w + i;
+      E[q] = k0 * nu * (A + (1 - T + C) * A2 * A / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A2 * A2 * A / 120) + 500000;
+      N[q] = k0 * (M + nu * t * (A2 / 2 + (5 - T + 9 * C + 4 * C * C) * A2 * A2 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A2 * A2 * A2 / 720));
+    }
+  }
+  return {E, N};
+}
+
+(function selfTest() {
+  const flat = new Float32Array(100).fill(5);
+  console.assert(boxBlur(flat, 10, 10, 3).every(v => Math.abs(v - 5) < 1e-4), 'blur of flat must stay flat');
+  console.assert(shade('slrm', flat, 10, 10, 1, 1).every(v => v === 128), 'flat SLRM must be mid-gray');
+  console.assert(shade('slope', flat, 10, 10, 1, 1).every(v => v === 255), 'flat slope must be white');
+  console.assert(shade('svf', flat, 10, 10, 1, 1).every(v => v === 255), 'flat SVF must be white');
+  const bump = flat.slice(); bump[55] = 6;
+  console.assert(shade('slrm', bump, 10, 10, 1, 1)[55] > 200, 'bump must be bright in SLRM');
+  const pit = flat.slice(); pit[55] = 3;
+  console.assert(shade('svf', pit, 10, 10, 1, 1)[55] < 100, 'pit must be dark in SVF');
+  // detection: a 6x6 m, 1 m deep hole on a gentle slope is one pit; the bare slope has none; a rise is one mound
+  const W = 60, mk = fn => { const a = new Float32Array(W * W); for (let i = 0; i < a.length; i++) a[i] = fn(i % W, (i / W) | 0); return {z: a, ok: new Uint8Array(W * W).fill(1), w: W, h: W, res: 1}; };
+  const hole = (x, y) => x >= 27 && x < 33 && y >= 27 && y < 33;
+  console.assert(candidates(mk(x => x * 0.05)).length === 0, 'a plain slope has no candidates');
+  const c1 = candidates(mk((x, y) => x * 0.05 - (hole(x, y) ? 1 : 0)));
+  console.assert(c1.length === 1 && c1[0].kind === 'pit' && Math.abs(c1[0].x - 29.5) < 1.5 && Math.abs(c1[0].m2 - 36) < 12, 'hole must be found as one pit', c1);
+  const c2 = candidates(mk((x, y) => x * 0.05 + (hole(x, y) ? 1 : 0)));
+  console.assert(c2.length === 1 && c2[0].kind === 'mound', 'rise must be found as one mound', c2);
+  // UTM: 45N on the zone-16 central meridian (87W) is E 500000, N 4982950.4
+  const R = 6378137, pt = {x: R * -87 * RAD, y: R * Math.asinh(Math.tan(45 * RAD))}, u = utmGrid({w: 1, h: 1, sw: pt, ne: pt}, 16);
+  console.assert(Math.abs(u.E[0] - 500000) < 0.01 && Math.abs(u.N[0] - 4982950.4) < 0.5, 'UTM forward projection is off', u.E[0], u.N[0]);
+})();
+
+// ---------- elevation sources: each get(v, signal) returns Float32Array of metres, NaN where it has no data ----------
+// v = {sw, ne (Web-Mercator corners), w, h, b (LatLngBounds), res (ground metres per pixel)}
+const lercReady = Lerc.load({locateFile: f => 'lib/' + f});
+const arc = (url, unit) => async (v, signal) => {
+  const r = await fetch(`${url}/exportImage?bbox=${v.sw.x},${v.sw.y},${v.ne.x},${v.ne.y}&bboxSR=3857&imageSR=3857&size=${v.w},${v.h}&format=lerc&interpolation=RSP_BilinearInterpolation&f=image`, {signal});
+  if (!r.ok) throw new Error('error ' + r.status);
+  await lercReady;
+  const d = Lerc.decode(await r.arrayBuffer()), px = d.pixels[0], zz = new Float32Array(px.length);
+  for (let i = 0; i < px.length; i++) zz[i] = (!d.mask || d.mask[i]) && px[i] > -500 && px[i] < 30000 ? px[i] * unit : NaN;
+  return zz;
+};
+// Ohio's 2019-2023 statewide lidar: USGS 1 m cloud-optimised GeoTIFFs on S3, read by HTTP range and resampled from UTM
+const tifs = new Map();
+const openTif = url => {
+  if (!tifs.has(url)) tifs.set(url, (async () => {
+    const tiff = await GeoTIFF.fromUrl(url), img = await tiff.getImage(), code = img.geoKeys.ProjectedCSTypeGeoKey;
+    return {tiff, box: img.getBoundingBox(), zone: code > 26900 && code < 26924 ? code - 26900 : +(/_1M_(\d\d)_/i.exec(url) || [])[1]};
+  })().catch(e => { tifs.delete(url); throw e; }));
+  return tifs.get(url);
+};
+async function usgs1m(v, signal) {
+  const b = v.b, list = await getJSON('https://tnmaccess.nationalmap.gov/api/v1/products?datasets=' + encodeURIComponent('Digital Elevation Model (DEM) 1 meter')
+    + `&bbox=${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}&prodFormats=GeoTIFF&max=40`, signal);
+  const urls = [...new Set(list.items.map(i => i.downloadURL).filter(u => /^https:\/\/prd-tnm\.s3\.amazonaws\.com\/.*\/OH_[^/]*\/TIFF\/[^/]*\.tif$/i.test(u)))];
+  if (!urls.length) throw new Error('no 1 m files here');
+  const n = v.w * v.h, out = new Float32Array(n).fill(NaN), tres = Math.max(1, v.res), grids = new Map();
+  await Promise.all(urls.map(async url => {
+    const {tiff, box, zone} = await openTif(url);
+    if (!grids.has(zone)) grids.set(zone, utmGrid(v, zone));
+    const {E, N} = grids.get(zone); let e0 = Infinity, e1 = -Infinity, n0 = Infinity, n1 = -Infinity;
+    for (let i = 0; i < n; i++) { const e = E[i], q = N[i]; if (e >= box[0] && e <= box[2] && q >= box[1] && q <= box[3]) { if (e < e0) e0 = e; if (e > e1) e1 = e; if (q < n0) n0 = q; if (q > n1) n1 = q; } }
+    if (e0 > e1) return;
+    const rb = [Math.max(box[0], e0 - 2 * tres), Math.max(box[1], n0 - 2 * tres), Math.min(box[2], e1 + 2 * tres), Math.min(box[3], n1 + 2 * tres)];
+    const tw = Math.ceil((rb[2] - rb[0]) / tres), th = Math.ceil((rb[3] - rb[1]) / tres); if (tw < 2 || th < 2) return;
+    // ponytail: geotiff.js snaps the window to whole source pixels, so placement can be off by up to half a source pixel (0.5 m)
+    const d = (await tiff.readRasters({bbox: rb, width: tw, height: th, samples: [0], fillValue: -999999, signal}))[0];
+    const sx = tw / (rb[2] - rb[0]), sy = th / (rb[3] - rb[1]);
+    for (let i = 0; i < n; i++) {
+      const e = E[i], q = N[i]; if (out[i] === out[i] || e < rb[0] || e > rb[2] || q < rb[1] || q > rb[3]) continue;
+      const fx = Math.min(tw - 1.001, Math.max(0, (e - rb[0]) * sx - 0.5)), fy = Math.min(th - 1.001, Math.max(0, (rb[3] - q) * sy - 0.5));
+      const x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0, p = y0 * tw + x0;
+      const val = (d[p] * (1 - ax) + d[p + 1] * ax) * (1 - ay) + (d[p + tw] * (1 - ax) + d[p + tw + 1] * ax) * ay;
+      if (val > -500 && val < 9000) out[i] = val;      // nodata (-999999) poisons the blend and so drops out here
+    }
+  }));
+  return out;
+}
+const KY = 'https://kyraster.ky.gov/arcgis/rest/services/ElevationServices/';
+const SRC = {   // box = rough state extent; real coverage is decided per pixel
+  ky:   {name: 'Kentucky 2 ft', tries: 1, box: L.latLngBounds([36.49, -89.6], [39.15, -81.9]), get: arc(KY + 'Ky_DEM_KYAPED_2FT_Phase3_WGS84WM/ImageServer', 0.3048)},
+  in:   {name: 'Indiana 1 ft (2016-20)', tries: 1, box: L.latLngBounds([37.77, -88.1], [41.77, -84.78]),
+         get: arc('https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_2016_2020_DEM/ImageServer', 0.3048)},
+  oh21: {name: 'Ohio 1 m (USGS 2019-23)', tries: 1, box: L.latLngBounds([38.4, -84.82], [42.0, -80.52]), get: usgs1m},
+  oh:   {name: 'Ohio 2.5 ft (2006-08)', tries: 1, box: L.latLngBounds([38.4, -84.82], [42.0, -80.52]), get: arc('https://gis.ohiodnr.gov/image/rest/services/OH_DEM_test/ImageServer', 0.3048)},
+  usgs: {name: 'USGS 3DEP', tries: 3, get: arc('https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer', 1)}   // ~15 s per request, sporadic 502s
+};
+// one source with a 30 s timeout per attempt, so a stalled server cannot hang the whole load
+async function fetchSrc(key, v, signal) {
+  const s = SRC[key];
+  for (let t = 1; ; t++) {
+    const c = new AbortController(), stop = () => c.abort(), timer = setTimeout(stop, 30000);
+    signal.addEventListener('abort', stop);
+    try { return await s.get(v, c.signal); }
+    catch (e) {
+      if (signal.aborted) throw e;
+      if (t >= s.tries) throw new Error(`${s.name}: ${c.signal.aborted ? 'timed out' : e.message}`);
+      say(`${s.name} busy, retry ${t}…`); await new Promise(ok => setTimeout(ok, 1500 * t));
+    }
+    finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
+  }
+}
+// fetch several sources at once and merge per pixel (first listed wins), so views straddling a state line are whole
+async function fetchGrid(keys, v, signal) {
+  const got = await Promise.allSettled(keys.map(k => fetchSrc(k, v, signal))), n = v.w * v.h;
+  const good = got.map((g, i) => g.status === 'fulfilled' && g.value.length === n ? {a: g.value, key: keys[i], used: 0} : null).filter(Boolean);
+  if (!good.length) throw got[0].reason || new Error('no data here');
+  const z = new Float32Array(n), ok = new Uint8Array(n); let cnt = 0, last = 0, first = -1;
+  for (let i = 0; i < n; i++) {
+    for (const s of good) if (s.a[i] === s.a[i]) { last = s.a[i]; ok[i] = 1; s.used++; cnt++; if (first < 0) first = i; break; }
+    z[i] = last;                                   // gaps carry the previous value so the filters stay finite; `ok` marks them
+  }
+  if (cnt < n * 0.02) throw new Error('no data here');
+  z.fill(z[first], 0, first);
+  return {z, ok, w: v.w, h: v.h, res: v.res, bounds: v.b, name: good.filter(s => s.used > n * 0.01).map(s => SRC[s.key].name).join(', ')};
+}
+let ctl = null;
+async function load() {
+  if (ctl) ctl.abort();
+  if (MODES[mode][0] === 'off') return;
+  const zoom = map.getZoom(), pick = $('src').value;
+  if (zoom < 11) { say('Zoom in to load LiDAR'); return; }
+  const signal = (ctl = new AbortController()).signal;
+  const b = map.getBounds().pad(0.15), sz = map.getSize();
+  const k = Math.min(Math.min(devicePixelRatio, 2) * 1.3, 1400 / Math.max(sz.x, sz.y));
+  const w = Math.round(sz.x * k), h = Math.round(sz.y * k), sw = P.project(b.getSouthWest()), ne = P.project(b.getNorthEast());
+  const v = {sw, ne, w, h, b, res: (ne.x - sw.x) / w * Math.cos(b.getCenter().lat * RAD)};
+  const local = ['ky', 'in', ...(zoom >= 16 ? ['oh21'] : []), 'oh'].filter(s => SRC[s].box.intersects(b));
+  const plans = pick !== 'auto' ? [[pick]] : local.length ? [local, ['usgs']] : [['usgs']];
+  let err;
+  for (const keys of plans) {
+    say(keys[0] === 'usgs' ? 'Loading USGS 3DEP (can take 20 s)…' : 'Loading LiDAR…');
+    try { const g = await fetchGrid(keys, v, signal); g.zoom = zoom; g.pick = pick; grid = g; draw(); return; }
+    catch (e) { if (signal.aborted) return; err = e; }
+  }
+  say(err.message + ' — move the map to retry');
+}
+// reload only when the view has left what is already loaded
+const stale = () => !grid || grid.zoom !== map.getZoom() || grid.pick !== $('src').value || !grid.bounds.contains(map.getBounds());
+
+// ---------- drawing ----------
+const MODES = [['slrm', 'SLRM'], ['svf', 'SVF'], ['hill', 'Hillshade'], ['slope', 'Slope'], ['find', 'Detect'], ['off', 'Map only']];
+let mode = 0;
+function paint(g0, gray, rings) {
+  const {w, h, ok, bounds, name} = g0, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d'), img = ctx.createImageData(w, h), d = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < gray.length; i++) d[i] = ok[i] ? 0xff000000 | gray[i] * 0x010101 : 0;   // no data stays transparent
+  ctx.putImageData(img, 0, 0);
+  if (rings) { ctx.lineWidth = 3; for (const r of rings) { ctx.strokeStyle = r.kind === 'pit' ? '#ff2a2a' : '#ffd21f'; ctx.beginPath(); ctx.arc(r.x, r.y, r.r * 1.4 + 6, 0, 7); ctx.stroke(); } }
+  c.toBlob(blob => {
+    const old = overlay;
+    overlay = L.imageOverlay(URL.createObjectURL(blob), bounds, {pane: 'relief', opacity: +$('op').value, attribution: name}).addTo(map);
+    if (old) overlay.once('load', () => { URL.revokeObjectURL(old._url); old.remove(); });
+  });
+}
+function draw() {
+  const g0 = grid; if (!g0 || MODES[mode][0] === 'off') return;
+  const m = MODES[mode][0], gain = +$('gain').value, sh = k => shade(k, g0.z, g0.w, g0.h, g0.res, gain);
+  if (m !== 'find') { say(''); return paint(g0, sh(m)); }
+  if (g0.res > 1.6) { say('Zoom in closer to detect pits and mounds', 4000); return paint(g0, sh('slrm')); }
+  if (!g0.cands) {                                   // 1-3 s of maths: let the status paint first
+    say('Analysing terrain…');
+    return setTimeout(() => { if (grid === g0) { g0.cands = candidates(g0); draw(); } }, 30);
+  }
+  loadModern(g0);
+  g0.shown = g0.modern ? g0.cands.filter(c => !isModern(c, g0)) : g0.cands;
+  paint(g0, sh('slrm'), g0.shown);
+  const pits = g0.shown.filter(c => c.kind === 'pit').length;
+  say(`${pits} pits (red), ${g0.shown.length - pits} mounds (yellow)${g0.modern ? '' : g0.modernFail ? ' — modern features not filtered' : ' — filtering modern features…'}`, 7000);
+}
+// present-day roads, buildings, rail, water and quarries from OpenStreetMap, as polylines in grid pixels, to discard candidates beside them
+const OVERPASS = 'https://overpass-api.de/api/interpreter?data=';
+const toPx = (g, lat, lng) => {
+  const a = P.project(g.bounds.getNorthWest()), b = P.project(g.bounds.getSouthEast()), p = P.project(L.latLng(lat, lng));
+  return [(p.x - a.x) / (b.x - a.x) * g.w, (a.y - p.y) / (a.y - b.y) * g.h];
+};
+async function loadModern(g) {
+  if (g.modern || g.modernBusy) return; g.modernBusy = true;
+  const b = g.bounds, bb = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(4)).join(',');
+  try {
+    const q = `[out:json][timeout:25];(way[highway](${bb});way[railway](${bb});way[building](${bb});way[waterway](${bb});way[natural=water](${bb});way[landuse~"quarry|landfill|construction"](${bb}););out geom 6000;`;
+    g.modern = (await getJSON(OVERPASS + encodeURIComponent(q))).elements.filter(e => e.geometry).map(e => {
+      const pts = e.geometry.map(p => toPx(g, p.lat, p.lon)), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), n = pts.length;
+      return {pts, closed: n > 3 && pts[0][0] === pts[n - 1][0] && pts[0][1] === pts[n - 1][1], x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys)};
+    });
+  } catch { g.modernFail = true; }
+  if (grid === g && MODES[mode][0] === 'find') draw();
+}
+function isModern(c, g) {
+  const lim = 12 / g.res;                            // within 12 m of a modern line, or inside a modern outline
+  for (const wy of g.modern) {
+    if (c.x < wy.x0 - lim || c.x > wy.x1 + lim || c.y < wy.y0 - lim || c.y > wy.y1 + lim) continue;
+    let inside = false;
+    for (let i = 0; i < wy.pts.length - 1; i++) {
+      const [ax, ay] = wy.pts[i], [bx, by] = wy.pts[i + 1], dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(c.x - ax - t * dx, c.y - ay - t * dy) < lim) return true;
+      if ((ay > c.y) !== (by > c.y) && c.x < ax + (c.y - ay) / (by - ay) * dx) inside = !inside;
+    }
+    if (wy.closed && inside) return true;
+  }
+  return false;
+}
+let timer; map.on('moveend', () => {
+  clearTimeout(timer); timer = setTimeout(() => { if (stale()) load(); loadSites(); }, 400);
+  const c = map.getCenter(); localStorage.view = `${c.lat.toFixed(5)},${c.lng.toFixed(5)},${map.getZoom()}`;
+});
+const showRelief = () => { const off = MODES[mode][0] === 'off'; pane.style.display = off ? 'none' : ''; $('bar').style.display = off || !cmp ? 'none' : ''; };
+$('bMode').onclick = () => { mode = (mode + 1) % MODES.length; $('bMode').textContent = MODES[mode][1]; showRelief();
+  if (MODES[mode][0] === 'off') say('Map only — tap again for LiDAR', 3000); else if (stale()) load(); else draw(); };
+$('gain').onchange = draw;
+$('src').onchange = load;
+$('op').oninput = () => overlay && overlay.setOpacity(+$('op').value);
+$('bLayers').onclick = () => $('bLayers').classList.toggle('on', $('layers').classList.toggle('open'));
+
+// ---------- slide compare: relief left of the bar, base map right ----------
+let cmp = true, frac = 0.5;
+function clip() {
+  if (!cmp) { pane.style.clip = ''; return; }
+  const s = map.getSize(), o = map.containerPointToLayerPoint([0, 0]), x = s.x * frac;
+  $('bar').style.left = x + 'px';
+  pane.style.clip = `rect(${o.y}px,${o.x + x}px,${o.y + s.y}px,${o.x}px)`;
+}
+$('bCmp').onclick = () => { cmp = !cmp; $('bCmp').classList.toggle('on', cmp); showRelief(); clip(); };
+$('bar').onpointerdown = e => { $('bar').setPointerCapture(e.pointerId);
+  $('bar').onpointermove = m => { frac = Math.min(0.98, Math.max(0.02, m.clientX / innerWidth)); clip(); }; };
+$('bar').onpointerup = () => $('bar').onpointermove = null;
+map.on('move zoom resize', clip); clip();
+
+// ---------- search (Photon / OpenStreetMap) ----------
+$('bSearch').onclick = () => { const s = $('search'), open = s.style.display !== 'block'; s.style.display = open ? 'block' : 'none'; if (open) $('q').focus(); };
+$('search').onsubmit = async e => {
+  e.preventDefault(); if (!$('q').value.trim()) return;
+  const c = map.getCenter(); $('hits').textContent = ''; $('q').blur(); say('Searching…');
+  try {
+    const fs = (await getJSON(`https://photon.komoot.io/api/?limit=5&lat=${c.lat.toFixed(2)}&lon=${c.lng.toFixed(2)}&q=${encodeURIComponent($('q').value)}`)).features;
+    say(fs.length ? '' : 'Nothing found', 3000);
+    for (const f of fs) {
+      const p = f.properties, d = document.createElement('div');
+      d.textContent = [p.name, p.street, p.city, p.county, p.state].filter(Boolean).join(', ');
+      d.onclick = () => { map.setView([f.geometry.coordinates[1], f.geometry.coordinates[0]], 16); $('search').style.display = 'none'; };
+      $('hits').append(d);
+    }
+  } catch { say('Search failed', 3000); }
+};
+
+// ---------- known historic places: OpenStreetMap, National Register, Indiana demolished structures ----------
+const sites = L.layerGroup(); let sitesOn = false, sitesCtl, sitesBox, sitesZoom;
+const dot = (ll, color, text) => { const el = document.createElement('div'); el.textContent = text;
+  L.circleMarker(ll, {radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1, bubblingMouseEvents: false}).bindPopup(el).addTo(sites); };
+async function loadSites() {
+  if (!sitesOn) return;
+  if (map.getZoom() < 13) { say('Zoom in to list known sites', 3000); return; }
+  if (sitesBox && sitesZoom === map.getZoom() && sitesBox.contains(map.getBounds())) return;
+  if (sitesCtl) sitesCtl.abort(); const signal = (sitesCtl = new AbortController()).signal;
+  const b = map.getBounds().pad(0.25), env = `geometry=${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outSR=4326&f=geojson`;
+  const bb = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(4)).join(',');
+  say('Loading known sites (can take 20 s)…'); sites.clearLayers();
+  const jobs = [
+    getJSON(OVERPASS + encodeURIComponent(`[out:json][timeout:20];nwr[historic](${bb});out center 300;`), signal).then(j => j.elements.map(e => {
+      const t = e.tags || {}; dot(e.center ? [e.center.lat, e.center.lon] : [e.lat, e.lon], '#b46cff', `${t.name || 'Unnamed'} — ${t.historic}${t.start_date ? ', ' + t.start_date : ''} (OpenStreetMap)`); })),
+    getJSON('https://mapservices.nps.gov/arcgis/rest/services/cultural_resources/nrhp_locations/MapServer/0/query?outFields=RESNAME,ResType,Address,City&' + env, signal)
+      .then(j => j.features.map(f => { const p = f.properties, [x, y] = f.geometry.coordinates;
+        dot([y, x], '#e8b34b', `${p.RESNAME} — ${p.ResType || 'listing'}, ${[p.Address, p.City].filter(Boolean).join(', ')} (National Register; point may be approximate)`); })),
+    !SRC.in.box.intersects(b) ? [] : getJSON("https://gisdata.in.gov/server/rest/services/Hosted/IDNR_Historic_Structures/FeatureServer/0/query?where=" + encodeURIComponent("rating='Demolished'") + '&outFields=historicname&resultRecordCount=500&' + env, signal)
+      .then(j => j.features.map(f => { const [x, y] = f.geometry.coordinates; dot([y, x], '#ff5a3c', `${f.properties.historicname || 'Unnamed structure'} — demolished (Indiana historic structures survey)`); }))
+  ];
+  const res = await Promise.allSettled(jobs); if (signal.aborted) return;
+  const n = res.reduce((s, r) => s + (r.status === 'fulfilled' ? r.value.length : 0), 0), failed = res.filter(r => r.status === 'rejected').length;
+  if (!failed) { sitesBox = b; sitesZoom = map.getZoom(); }
+  say(`${n} known historic place${n === 1 ? '' : 's'}${failed ? ' — a source was busy, move the map to retry' : ''}`, 4000);
+}
+$('bSites').onclick = () => { sitesOn = !sitesOn; $('bSites').classList.toggle('on', sitesOn); sitesBox = null; sitesOn ? (sites.addTo(map), loadSites()) : sites.remove(); };
+
+// ---------- research leads: vanished historic-era places worth a look, from leads.json ----------
+const leads = L.layerGroup(), row = (el, text) => { const d = document.createElement('div'); d.textContent = text; el.append(d); return d; };
+fetch('leads.json').then(r => r.json()).then(list => {
+  for (const d of list) {
+    const el = document.createElement('div'); row(el, (d.avoid ? 'Keep away: ' : '') + d.name).style.fontWeight = 700;
+    if (d.avoid) row(el, d.what + ' Not a detecting site.');
+    else { row(el, d.era + ' — ' + d.what); row(el, 'Look for: ' + d.look);
+      row(el, 'Land: ' + d.land + '. Position ' + (d.conf === 'high' ? 'from a published source.' : 'approximate (' + d.conf + ' confidence).')); }
+    if (d.src) { const a = document.createElement('a'); a.href = d.src; a.target = '_blank'; a.textContent = 'Source'; el.append(a); }
+    L.circleMarker([d.lat, d.lon], {radius: 8, color: '#fff', weight: 2, fillColor: d.avoid ? '#777' : '#2fd17a', fillOpacity: 1, bubblingMouseEvents: false}).bindPopup(el, {maxWidth: 260}).addTo(leads);
+    if (!d.avoid) row($('leadList'), d.name).onclick = () => { map.setView([d.lat, d.lon], 16); $('layers').classList.remove('open'); $('bLayers').classList.remove('on'); };
+  }
+}).catch(() => {});
+$('leads').checked = localStorage.leads !== '0';
+($('leads').onchange = () => { localStorage.leads = $('leads').checked ? '1' : '0'; $('leads').checked ? leads.addTo(map) : leads.remove(); })();
+$('bLeads').onclick = () => $('leadList').classList.toggle('open');
+
+// ---------- tap: elevation, candidate details, land owner, pin ----------
+const line = (el, text) => { const d = document.createElement('div'); d.textContent = text; el.append(d); return d; };
+async function owner(ll, el) {
+  el.textContent = 'Looking up…';
+  const pt = `geometry=${ll.lng},${ll.lat}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&returnGeometry=false&f=json`;
+  const [par, pub] = await Promise.allSettled([
+    getJSON('https://gis.ohiodnr.gov/arcgis/rest/services/OIT_Services/odnr_landbase_v2/MapServer/4/query?outFields=OWNER1,OWNER2,PIN,COUNTY,AUD_LINK&' + pt),
+    getJSON('https://services.arcgis.com/v01gqwM5QqNysAAi/ArcGIS/rest/services/Manager_Name_PADUS/FeatureServer/0/query?outFields=Unit_Nm,Mang_Name&' + pt)]);
+  el.textContent = '';
+  const a = par.status === 'fulfilled' && par.value.features && par.value.features[0] && par.value.features[0].attributes;
+  if (a) {
+    line(el, `${[a.OWNER1, a.OWNER2].filter(Boolean).join(' / ') || 'Owner name not published'} — ${a.COUNTY} County parcel ${a.PIN}`);
+    if (/^https:\/\//.test(a.AUD_LINK || '')) { const l = document.createElement('a'); l.href = a.AUD_LINK; l.target = '_blank'; l.rel = 'noopener'; l.textContent = 'County auditor record'; el.append(l); }
+  } else line(el, par.status === 'rejected' ? 'Parcel lookup failed' : 'No Ohio parcel record here (owner lookup covers Ohio only)');
+  const u = pub.status === 'fulfilled' && pub.value.features && pub.value.features[0] && pub.value.features[0].attributes;
+  if (u) line(el, `Listed public/protected land: ${u.Unit_Nm} (${u.Mang_Name}). Check the rules before detecting.`);
+}
+map.on('click', e => {
+  const el = document.createElement('div'), ll = e.latlng;
+  if (grid && grid.bounds.contains(ll)) {
+    const [fx, fy] = toPx(grid, ll.lat, ll.lng), x = Math.min(grid.w - 1, fx | 0), y = Math.min(grid.h - 1, fy | 0), i = y * grid.w + x;
+    line(el, grid.ok[i] ? `Elevation ${grid.z[i].toFixed(1)} m (${(grid.z[i] / 0.3048).toFixed(0)} ft)` : 'No LiDAR data at this spot');
+    const c = MODES[mode][0] === 'find' && (grid.shown || []).find(c => Math.hypot(c.x - fx, c.y - fy) < c.r * 1.4 + 8);
+    if (c) line(el, `${c.kind === 'pit' ? 'Closed hollow' : 'Closed rise'}: about ${c.depth.toFixed(1)} m ${c.kind === 'pit' ? 'deep' : 'high'}, ${Math.round(c.m2)} m²`);
+  }
+  line(el, `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`);
+  const info = document.createElement('div'), bPin = document.createElement('button'), bOwn = document.createElement('button');
+  bPin.textContent = 'Pin here'; bPin.onclick = () => { map.closePopup(); askPin(ll); };
+  bOwn.textContent = 'Land owner'; bOwn.onclick = () => owner(ll, info);
+  el.append(info, bPin, bOwn);
+  L.popup({maxWidth: 260}).setLatLng(ll).setContent(el).openOn(map);
+});
+
+// ---------- share, location, pins ----------
+const native = window.Android;      // bridge provided by the Android shell; absent in a plain browser
+$('bShare').onclick = async () => {
+  const c = map.getCenter(), url = `https://www.google.com/maps?q=${c.lat.toFixed(5)},${c.lng.toFixed(5)}`;
+  try {
+    if (native) native.share(url, 'Map location');
+    else if (navigator.share) await navigator.share({url});
+    else { await navigator.clipboard.writeText(url); say('Location link copied', 3000); }
+  } catch (e) { if (e.name !== 'AbortError') say(url, 8000); }
+};
+let me; $('bLoc').onclick = () => map.locate({setView: true, maxZoom: 17, enableHighAccuracy: true});
+map.on('locationfound', e => { if (me) me.remove(); me = L.circleMarker(e.latlng, {radius: 8, color: '#fff', weight: 2, fillColor: '#4af', fillOpacity: 1, interactive: false}).addTo(map); });
+map.on('locationerror', () => say('Location unavailable', 3000));
+let pins = [], pending;
+try { const p = JSON.parse(localStorage.pins || '[]'); if (Array.isArray(p)) pins = p.filter(q => q && isFinite(q.lat) && isFinite(q.lon)); } catch {}
+const save = () => localStorage.pins = JSON.stringify(pins);
+function addPin(p) {
+  const m = L.marker([p.lat, p.lon]).addTo(map), el = document.createElement('div'), del = document.createElement('button');
+  line(el, p.note); line(el, `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.time ? ' — ' + p.time.slice(0, 10) : ''}`); el.append(del);
+  del.textContent = 'Delete'; del.onclick = () => { m.remove(); pins = pins.filter(q => q !== p); save(); };
+  m.bindPopup(el);
+}
+pins.forEach(addPin);
+const askPin = ll => { pending = ll; $('note').value = ''; $('dlg').returnValue = ''; $('dlg').showModal(); };
+map.on('contextmenu', e => askPin(e.latlng));
+$('bPin').onclick = () => askPin(map.getCenter());
+$('dlg').onclose = () => {
+  if ($('dlg').returnValue !== 'ok') return;
+  const p = {lat: pending.lat, lon: pending.lng, note: $('note').value.trim() || 'Possible structure', time: new Date().toISOString()}; pins.push(p); save(); addPin(p);
+};
+$('bExport').onclick = () => {
+  if (!pins.length) return say('No pins to export yet', 3000);
+  const json = JSON.stringify({type: 'FeatureCollection', features: pins.map(p => ({type: 'Feature', geometry: {type: 'Point', coordinates: [p.lon, p.lat]}, properties: {note: p.note, time: p.time}}))}, null, 1);
+  if (native) return native.share(json, 'LiDAR Scout pins');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/geo+json'})); a.download = 'lidar-scout-pins.geojson'; a.click();
+};
+// Android back button: close whatever is open; false tells the shell to leave the app
+function closeTop() {
+  if ($('dlg').open) { $('dlg').close(''); return true; }
+  if ($('search').style.display === 'block') { $('search').style.display = 'none'; return true; }
+  if ($('layers').classList.contains('open')) { $('bLayers').click(); return true; }
+  if (map._popup && map._popup.isOpen()) { map.closePopup(); return true; }
+  return false;
+}
+load();
+</script></body></html>
