@@ -50,11 +50,21 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
 .leaflet-control-attribution{font-size:9px;max-width:60vw;white-space:nowrap;overflow:hidden}
 .leaflet-bottom{bottom:calc(80px + var(--sb))}
 #leadList{display:none;max-height:38vh;overflow:auto}#leadList.open{display:block}#leadList div{padding:9px 4px;border-top:1px solid #fff2}
+.fab.on{background:var(--acc);color:#14181c}
+#me{width:26px;height:26px;position:relative}#me:before{content:'';position:absolute;inset:5px;border-radius:50%;background:#4af;border:2px solid #fff;box-shadow:0 0 0 1px #0006}
+#me i{position:absolute;left:8px;top:-9px;border:5px solid transparent;border-bottom:11px solid #4af;transform-origin:5px 22px}
+#b3d{right:10px;bottom:calc(204px + var(--sb));font-size:15px;font-weight:700}
+#v3{display:none;position:fixed;inset:0;z-index:3000;background:#0b0e11;touch-action:none}#v3.open{display:block}#gl{width:100%;height:100%;display:block}
+#x3{position:absolute;top:calc(10px + var(--st));right:10px}
+#v3 label{position:absolute;left:12px;right:12px;bottom:calc(16px + var(--sb));display:flex;gap:10px;align-items:center;color:#fff;background:#14181ccc;padding:10px 14px;border-radius:14px}#v3 label input{flex:1}
 </style></head><body>
 <div id="map"></div><div id="bar"></div><div id="status"></div>
 <button class="fab" id="bSearch" aria-label="Search">⌕</button>
 <form id="search"><input id="q" placeholder="Town, address, place…" enterkeyhint="search"><div id="hits"></div></form>
 <button class="fab" id="bLoc" aria-label="My location">◎</button>
+<button class="fab" id="b3d" aria-label="3D view">3D</button>
+<div id="v3"><canvas id="gl"></canvas><button class="fab" id="x3" aria-label="Close 3D view">✕</button>
+  <label>Height ×<span id="exv">3</span><input id="ex" type="range" min="1" max="15" step="0.5" value="3"></label></div>
 <button class="fab" id="bPin" aria-label="Pin the map centre">⚑</button>
 
 <div class="sheet" id="layers">
@@ -69,7 +79,7 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
     <optgroup label="Modern"><option value="topo">USGS topo, recent editions</option><option value="osm">Street map</option></optgroup>
   </select></label>
   <label><span>LiDAR</span><select id="src">
-    <option value="auto">Auto (fast; Ohio 2021 when zoomed in)</option><option value="oh21">Ohio 2021, 1 m (sharpest)</option>
+    <option value="auto">Auto (sharper Ohio data as you zoom in)</option><option value="oh125">Ohio 1.25 ft (sharpest; ~4 MB per tile)</option><option value="oh21">Ohio 2021, 1 m</option>
     <option value="oh">Ohio 2006–08, 2.5 ft</option><option value="ky">Kentucky 2 ft</option><option value="in">Indiana 1 ft</option>
     <option value="usgs">USGS 3DEP service (slow, anywhere in US)</option></select></label>
   <label><input id="labels" type="checkbox" checked> Roads and place names on top</label>
@@ -327,11 +337,67 @@ async function usgs1m(v, signal) {
   }));
   return out;
 }
+// Ohio's own 1.25 ft grid of the same 2019-23 survey: 1000 px GeoTIFF tiles from the state (OGRIP), fetched whole (~4 MB each).
+// The state file server sends no CORS header, so the Android shell relays and caches them under ohdem/.
+const FT = 1200 / 3937;   // metres per US survey foot
+const lcc = (p1, p2, p0) => {   // Ohio State Plane (Lambert conformal conic, GRS80, central meridian 82.5 W, false easting 600 km), in US survey feet
+  const e = 0.0818191910428, sin = q => Math.sin(q * RAD), m = q => Math.cos(q * RAD) / Math.sqrt(1 - (e * sin(q)) ** 2),
+    t = q => Math.tan(Math.PI / 4 - q * RAD / 2) / ((1 - e * sin(q)) / (1 + e * sin(q))) ** (e / 2),
+    n = Math.log(m(p1) / m(p2)) / Math.log(t(p1) / t(p2)), F = m(p1) / (n * t(p1) ** n), rho = q => 6378137 / FT * F * t(q) ** n;
+  return {rho, r0: rho(p0), th: lon => n * (lon + 82.5) * RAD, fe: 600000 / FT};
+};
+const OHZ = {S: lcc(40 + 2 / 60, 38 + 44 / 60, 38), N: lcc(41.7, 40 + 26 / 60, 39 + 40 / 60)};
+const ohEN = (z, lat, lon) => { const r = z.rho(lat), a = z.th(lon); return [z.fe + r * Math.sin(a), z.r0 - r * Math.cos(a)]; };
+console.assert((([e, n]) => e > 1457500 && e < 1458750 && n > 437500 && n < 438750)(ohEN(OHZ.S, 39.19, -84.30)), 'Ohio South state plane');   // tile BS14570437 holds this point
+const ohTiles = new Map();
+const ohTile = (county, name) => {
+  if (!ohTiles.has(name)) {
+    if (ohTiles.size > 24) ohTiles.delete(ohTiles.keys().next().value);   // ~4 MB of floats each
+    ohTiles.set(name, (async () => {
+      const r = await fetch('ohdem/' + county + '/' + name + '.zip'); if (!r.ok) throw new Error('Ohio 1.25 ft needs the latest Android app');
+      const img = await (await GeoTIFF.fromArrayBuffer(await r.arrayBuffer())).getImage(), o = img.getOrigin();
+      return {d: (await img.readRasters())[0], x0: o[0], y1: o[1], w: img.getWidth(), h: img.getHeight(), px: img.getResolution()[0]};
+    })().catch(e => { ohTiles.delete(name); throw e; }));
+  }
+  return ohTiles.get(name);
+};
+async function oh125(v, signal) {
+  const b = v.b, j = await getJSON('https://maps.ohio.gov/arcgis/rest/services/OGRIP/3DepTiles/MapServer/0/query?geometry=' + [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(',')
+    + '&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=TileName,County&returnGeometry=false&f=json', signal);
+  const list = (j.features || []).map(f => f.attributes).filter(a => /^[A-Z]{3}$/.test(a.County) && /^B[NS]\d{8}$/.test(a.TileName));
+  if (!list.length) throw new Error('no 1.25 ft tiles here');
+  if (list.length > 20) throw new Error('Zoom in closer for Ohio 1.25 ft');
+  say('Loading ' + list.length + ' Ohio 1.25 ft tiles…');
+  const {w, h} = v, out = new Float32Array(w * h).fill(NaN), zones = {}; let failed = 0, why;
+  const zone = k => {   // state-plane radius per row and angle per column: Web Mercator rows share a latitude, columns a longitude
+    if (zones[k]) return zones[k];
+    const z = OHZ[k], R = new Float64Array(h), S = new Float64Array(w), C = new Float64Array(w);
+    for (let y = 0; y < h; y++) R[y] = z.rho(P.unproject(L.point(v.sw.x, v.ne.y - (y + 0.5) / h * (v.ne.y - v.sw.y))).lat);
+    for (let x = 0; x < w; x++) { const a = z.th(P.unproject(L.point(v.sw.x + (x + 0.5) / w * (v.ne.x - v.sw.x), v.sw.y)).lng); S[x] = Math.sin(a); C[x] = Math.cos(a); }
+    return zones[k] = {z, R, S, C};
+  };
+  await Promise.all(list.map(async a => {
+    let t; try { t = await ohTile(a.County, a.TileName); } catch (e) { failed++; why = e; return; }   // a missing tile leaves a gap for the next source to fill
+    const {z, R, S, C} = zone(a.TileName[1]), d = t.d, tw = t.w;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      let fx = (z.fe + R[y] * S[x] - t.x0) / t.px - 0.5, fy = (t.y1 - z.r0 + R[y] * C[x]) / t.px - 0.5;
+      if (fx < -0.5 || fy < -0.5 || fx > tw - 0.5 || fy > t.h - 0.5) continue;
+      // ponytail: at a tile edge the last pixel is repeated for half a pixel (0.19 m) instead of blending with the neighbouring tile
+      fx = Math.min(tw - 1.001, Math.max(0, fx)); fy = Math.min(t.h - 1.001, Math.max(0, fy));
+      const x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0, q = y0 * tw + x0;
+      const val = (d[q] * (1 - ax) + d[q + 1] * ax) * (1 - ay) + (d[q + tw] * (1 - ax) + d[q + tw + 1] * ax) * ay;
+      if (val > -1500 && val < 30000) out[i] = val * FT;
+    }
+  }));
+  if (failed === list.length) throw why;
+  return out;
+}
 const KY = 'https://kyraster.ky.gov/arcgis/rest/services/ElevationServices/';
 const SRC = {   // box = rough state extent; real coverage is decided per pixel
   ky:   {name: 'Kentucky 2 ft', tries: 1, box: L.latLngBounds([36.49, -89.6], [39.15, -81.9]), get: arc(KY + 'Ky_DEM_KYAPED_2FT_Phase3_WGS84WM/ImageServer', 0.3048)},
   in:   {name: 'Indiana 1 ft (2016-20)', tries: 1, box: L.latLngBounds([37.77, -88.1], [41.77, -84.78]),
          get: arc('https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_2016_2020_DEM/ImageServer', 0.3048)},
+  oh125: {name: 'Ohio 1.25 ft (2019-23)', tries: 1, box: L.latLngBounds([38.4, -84.82], [42.0, -80.52]), get: oh125},
   oh21: {name: 'Ohio 1 m (USGS 2019-23)', tries: 1, box: L.latLngBounds([38.4, -84.82], [42.0, -80.52]), get: usgs1m},
   oh:   {name: 'Ohio 2.5 ft (2006-08)', tries: 1, box: L.latLngBounds([38.4, -84.82], [42.0, -80.52]), get: arc('https://gis.ohiodnr.gov/image/rest/services/OH_DEM_test/ImageServer', 0.3048)},
   usgs: {name: 'USGS 3DEP', tries: 3, get: arc('https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer', 1)}   // ~15 s per request, sporadic 502s
@@ -376,7 +442,7 @@ async function load() {
   const k = Math.min(Math.min(devicePixelRatio, 2) * 1.3, 1400 / Math.max(sz.x, sz.y));
   const w = Math.round(sz.x * k), h = Math.round(sz.y * k), sw = P.project(b.getSouthWest()), ne = P.project(b.getNorthEast());
   const v = {sw, ne, w, h, b, res: (ne.x - sw.x) / w * Math.cos(b.getCenter().lat * RAD)};
-  const local = ['ky', 'in', ...(zoom >= 16 ? ['oh21'] : []), 'oh'].filter(s => SRC[s].box.intersects(b));
+  const local = ['ky', 'in', ...(zoom >= 18 && native && native.tiles ? ['oh125'] : []), ...(zoom >= 16 ? ['oh21'] : []), 'oh'].filter(s => SRC[s].box.intersects(b));
   const plans = pick !== 'auto' ? [[pick]] : local.length ? [local, ['usgs']] : [['usgs']];
   let err;
   for (const keys of plans) {
@@ -397,6 +463,7 @@ function paint(g0, gray, rings) {
   const ctx = c.getContext('2d'), img = ctx.createImageData(w, h), d = new Uint32Array(img.data.buffer);
   for (let i = 0; i < gray.length; i++) d[i] = ok[i] ? 0xff000000 | gray[i] * 0x010101 : 0;   // no data stays transparent
   ctx.putImageData(img, 0, 0);
+  lastCanvas = c;
   if (rings) { ctx.lineWidth = 3; for (const r of rings) { ctx.strokeStyle = r.kind === 'pit' ? '#ff2a2a' : '#ffd21f'; ctx.beginPath(); ctx.arc(r.x, r.y, r.r * 1.4 + 6, 0, 7); ctx.stroke(); } }
   c.toBlob(blob => {
     const old = overlay;
@@ -574,7 +641,7 @@ map.on('click', e => {
 });
 
 // ---------- share, location, pins ----------
-const native = window.Android;      // bridge provided by the Android shell; absent in a plain browser
+var native = window.Android;      // bridge provided by the Android shell; absent in a plain browser
 $('bShare').onclick = async () => {
   const c = map.getCenter(), url = `https://www.google.com/maps?q=${c.lat.toFixed(5)},${c.lng.toFixed(5)}`;
   try {
@@ -583,9 +650,25 @@ $('bShare').onclick = async () => {
     else { await navigator.clipboard.writeText(url); say('Location link copied', 3000); }
   } catch (e) { if (e.name !== 'AbortError') say(url, 8000); }
 };
-let me; $('bLoc').onclick = () => map.locate({setView: true, maxZoom: 17, enableHighAccuracy: true});
-map.on('locationfound', e => { if (me) me.remove(); me = L.circleMarker(e.latlng, {radius: 8, color: '#fff', weight: 2, fillColor: '#4af', fillOpacity: 1, interactive: false}).addTo(map); });
-map.on('locationerror', () => say('Location unavailable', 3000));
+// GPS follow: tap to start (map keeps you centred), drag the map to look around, tap to re-centre, tap again while centred to stop
+let me, watch = null, centred = false;
+const meIcon = L.divIcon({className: '', iconSize: [26, 26], html: '<div id="me"><i></i></div>'});
+function stopFollow() { if (watch === null) return; navigator.geolocation.clearWatch(watch); watch = null; $('bLoc').classList.remove('on'); if (me) { me.remove(); me = null; } }
+$('bLoc').onclick = () => {
+  if (watch !== null && centred) { stopFollow(); return say('Follow off', 2000); }
+  centred = true; $('bLoc').classList.add('on');
+  if (watch !== null) return me && map.panTo(me.getLatLng());
+  say('Finding you…');
+  watch = navigator.geolocation.watchPosition(pos => {
+    const c = pos.coords, ll = [c.latitude, c.longitude], first = !me;
+    if (first) me = L.marker(ll, {icon: meIcon, interactive: false, zIndexOffset: 1000}).addTo(map); else me.setLatLng(ll);
+    const arrow = me.getElement().querySelector('i'), moving = c.heading !== null && !isNaN(c.heading) && c.speed > 0.4;   // heading is only meaningful while walking
+    arrow.style.display = moving ? '' : 'none'; if (moving) arrow.style.transform = 'rotate(' + c.heading + 'deg)';
+    if (centred) first ? map.setView(ll, Math.max(map.getZoom(), 17)) : map.panTo(ll);
+    say('Following — GPS ±' + Math.round(c.accuracy) + ' m', 3000);
+  }, () => { stopFollow(); say('Location unavailable', 3000); }, {enableHighAccuracy: true, maximumAge: 2000});
+};
+map.on('dragstart', () => centred = false);
 let pins = [], pending;
 try { const p = JSON.parse(localStorage.pins || '[]'); if (Array.isArray(p)) pins = p.filter(q => q && isFinite(q.lat) && isFinite(q.lon)); } catch {}
 const save = () => localStorage.pins = JSON.stringify(pins);
@@ -609,8 +692,70 @@ $('bExport').onclick = () => {
   if (native) return native.share(json, 'LiDAR Scout pins');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/geo+json'})); a.download = 'lidar-scout-pins.geojson'; a.click();
 };
+// ---------- 3D: the loaded elevation as a lit mesh wearing the current relief; one finger orbits, two fingers zoom ----------
+var lastCanvas;
+const cam = {az: 0.5, tilt: 0.75, dist: 1.1}; let gl3 = null;
+const persp = (f, asp, n, fr) => [f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (fr + n) / (n - fr), -1, 0, 0, 2 * fr * n / (n - fr), 0];
+const lookAt0 = e => {   // camera at e looking at the origin, z up; column-major like WebGL
+  const l = Math.hypot(e[0], e[1], e[2]), f = [-e[0] / l, -e[1] / l, -e[2] / l], sl = Math.hypot(f[0], f[1]), sx = f[1] / sl, sy = -f[0] / sl;
+  const u = [sy * f[2], -sx * f[2], sx * f[1] - sy * f[0]];
+  return [sx, u[0], -f[0], 0, sy, u[1], -f[1], 0, 0, u[2], -f[2], 0, -(sx * e[0] + sy * e[1]), -(u[0] * e[0] + u[1] * e[1] + u[2] * e[2]), f[0] * e[0] + f[1] * e[1] + f[2] * e[2], 1];
+};
+const mul4 = (a, b) => { const o = []; for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; };
+console.assert((m => Math.abs(m[14] + 5) < 1e-9 && Math.abs(m[12]) < 1e-9)(lookAt0([3, 0, 4])), 'lookAt puts the origin 5 units ahead');
+function open3d() {
+  const g = grid, cv = $('gl'); if (!g || !lastCanvas) return say('Load LiDAR first', 3000);
+  $('v3').classList.add('open');
+  const k = Math.min(devicePixelRatio, 2); cv.width = cv.clientWidth * k; cv.height = cv.clientHeight * k;
+  const gl = cv.getContext('webgl2'); if (!gl) { close3d(); return say('3D is not supported on this device', 4000); }
+  const step = Math.max(1, Math.ceil(Math.max(g.w, g.h) / 700)), mw = ((g.w - 1) / step | 0) + 1, mh = ((g.h - 1) / step | 0) + 1;   // ≤ 700 vertices a side
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < g.z.length; i++) if (g.ok[i]) { if (g.z[i] < lo) lo = g.z[i]; if (g.z[i] > hi) hi = g.z[i]; }
+  const pos = new Float32Array(mw * mh * 3), idx = new Uint32Array((mw - 1) * (mh - 1) * 6), W = g.w * g.res, H = g.h * g.res;
+  for (let y = 0, q = 0; y < mh; y++) for (let x = 0; x < mw; x++) { pos[q++] = (x * step / g.w - 0.5) * W; pos[q++] = (0.5 - y * step / g.h) * H; pos[q++] = g.z[y * step * g.w + x * step] - (lo + hi) / 2; }
+  for (let y = 0, q = 0; y < mh - 1; y++) for (let x = 0; x < mw - 1; x++) { const a = y * mw + x; idx[q++] = a; idx[q++] = a + mw; idx[q++] = a + 1; idx[q++] = a + 1; idx[q++] = a + mw; idx[q++] = a + mw + 1; }
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; }, pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec3 p; uniform mat4 m; uniform float ex; uniform vec2 sz; out vec2 uv; out vec3 wp;\n'
+    + 'void main(){ wp = vec3(p.xy, p.z * ex); uv = vec2(p.x / sz.x + .5, .5 - p.y / sz.y); gl_Position = m * vec4(wp, 1.); }'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; in vec2 uv; in vec3 wp; uniform sampler2D t; out vec4 o;\n'
+    + 'void main(){ vec4 c = texture(t, uv); if (c.a < .5) discard; vec3 n = normalize(cross(dFdx(wp), dFdy(wp))); if (n.z < 0.) n = -n;\n'
+    + 'o = vec4(c.rgb * (.5 + .7 * max(dot(n, normalize(vec3(-.5, .5, .6))), 0.)), 1.); }'));
+  gl.linkProgram(pr); gl.useProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { close3d(); return say('3D failed to start', 4000); }
+  const vb = gl.createBuffer(), ib = gl.createBuffer(), tex = gl.createTexture();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, lastCanvas);
+  for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+  gl.uniform2f(gl.getUniformLocation(pr, 'sz'), W, H); gl.enable(gl.DEPTH_TEST); gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0.043, 0.055, 0.067, 1);
+  const R = Math.max(W, H), um = gl.getUniformLocation(pr, 'm'), ue = gl.getUniformLocation(pr, 'ex'); let queued = false;
+  gl3 = {free: () => { gl.deleteBuffer(vb); gl.deleteBuffer(ib); gl.deleteTexture(tex); gl.deleteProgram(pr); }, draw: () => { if (queued) return; queued = true; requestAnimationFrame(() => {
+    queued = false; if (!gl3) return;
+    const d = cam.dist * R, e = [d * Math.cos(cam.tilt) * Math.sin(cam.az), -d * Math.cos(cam.tilt) * Math.cos(cam.az), d * Math.sin(cam.tilt)];
+    gl.uniformMatrix4fv(um, false, mul4(persp(2.4, cv.width / cv.height, d / 50, d * 4 + R * 2), lookAt0(e))); gl.uniform1f(ue, +$('ex').value);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
+  }); }};
+  gl3.draw(); say('Drag to orbit, pinch to zoom', 3000);
+}
+function close3d() { $('v3').classList.remove('open'); if (gl3) { gl3.free(); gl3 = null; } }
+$('b3d').onclick = open3d; $('x3').onclick = close3d;
+$('ex').oninput = () => { $('exv').textContent = $('ex').value; gl3 && gl3.draw(); };
+{ const pts = new Map(), cv = $('gl'), gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); };
+  cv.onpointerup = cv.onpointercancel = e => pts.delete(e.pointerId);
+  cv.onpointermove = e => {
+    const o = pts.get(e.pointerId); if (!o || !gl3) return;
+    if (pts.size === 1) { cam.az -= (e.clientX - o.x) * 0.008; cam.tilt = Math.min(1.5, Math.max(0.08, cam.tilt + (e.clientY - o.y) * 0.006)); }
+    const before = pts.size === 2 ? gap() : 0; o.x = e.clientX; o.y = e.clientY;
+    if (before) cam.dist = Math.min(3, Math.max(0.08, cam.dist * before / gap()));
+    gl3.draw();
+  };
+  cv.onwheel = e => { cam.dist = Math.min(3, Math.max(0.08, cam.dist * (e.deltaY > 0 ? 1.1 : 0.9))); gl3 && gl3.draw(); };
+}
 // Android back button: close whatever is open; false tells the shell to leave the app
 function closeTop() {
+  if (gl3) { close3d(); return true; }
   if ($('dlg').open) { $('dlg').close(''); return true; }
   if ($('search').style.display === 'block') { $('search').style.display = 'none'; return true; }
   if ($('layers').classList.contains('open')) { $('bLayers').click(); return true; }
