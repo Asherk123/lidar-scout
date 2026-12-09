@@ -1,0 +1,304 @@
+{
+  "@context": [
+    "http://iiif.io/api/extension/georef/1/context.json",
+    "http://iiif.io/api/presentation/3/context.json"
+  ],
+  "type": "Annotation",
+  "motivation": "georeferencing",
+  "target": {
+    "type": "SpecificResource",
+    "source": {
+      "id": "https://iiif.archive.org/image/iiif/3/atlasofclermontc00lake%2Fatlasofclermontc00lake_jp2.zip%2Fatlasofclermontc00lake_jp2%2Fatlasofclermontc00lake_0067.jp2",
+      "type": "ImageService3",
+      "height": 3862,
+      "width": 2976
+    },
+    "selector": {
+      "type": "SvgSelector",
+      "value": "<svg width=\"2976\" height=\"3862\"><polygon points=\"640,3571 640,2455 508,2455 508,2158 640,1922 873,1910 873,1724 972,1691 1091,1533 1252,1314 1389,1146 1495,1042 1483,769 1637,744 1667,558 1736,372 1746,342 2195,342 2195,446 2138,620 2182,794 2182,856 2401,880 2401,1116 2567,1116 2567,1500 2683,1500 2683,1686 2822,1686 2822,2319 2683,2319 2683,2381 2765,2599 2907,2889 2907,3088 2629,3125 2406,3204 2257,3286 2128,3365 2009,3472 1885,3596\" /></svg>"
+    }
+  },
+  "body": {
+    "type": "FeatureCollection",
+    "transformation": {
+      "type": "polynomial",
+      "options": {
+        "order": 1
+      }
+    },
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            666,
+            3534
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.315305,
+            39.057564
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1577,
+            2549
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.275681,
+            39.024362
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1042,
+            1664
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.236194,
+            39.040719
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1208,
+            2545
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.274828,
+            39.036803
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1459,
+            2078
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.255058,
+            39.027852
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1609,
+            1457
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.22876,
+            39.021351
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2452,
+            1441
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.229726,
+            38.993983
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1980,
+            2445
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.271438,
+            39.011885
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2043,
+            2158
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.259781,
+            39.009003
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1892,
+            2003
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.252632,
+            39.013754
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2602,
+            2250
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.264862,
+            38.990815
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2656,
+            1527
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.234413,
+            38.987079
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            668,
+            3128
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.29888,
+            39.056486
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1647,
+            793
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.199997,
+            39.018659
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1625,
+            927
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.205811,
+            39.019799
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2052,
+            953
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.207939,
+            39.005727
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1477,
+            3380
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.311203,
+            39.029692
+          ]
+        }
+      }
+    ]
+  }
+}

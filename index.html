@@ -82,7 +82,7 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
     <option value="sat">Satellite</option>
     <optgroup label="Old maps with landowners and buildings (partial coverage)">
       <option value="m1847">1847 Hamilton County (owners, mills)</option><option value="w1856">1856 Warren County (owners; about 150 m off)</option><option value="c1857">1857 Clermont County (owners; rough, can be 1 km off)</option><option value="m1869">1869 Hamilton County atlas (some townships)</option>
-      <option value="c1891">1891 Clermont: Union Township (Mt Carmel, Summerside)</option><option value="m1877">1877 Ohio River atlas, Cincinnati upstream</option><option value="m1881">1881 Ohio River survey</option>
+      <option value="c1891">1891 Clermont atlas: Union, Goshen, Stonelick, Pierce townships</option><option value="m1877">1877 Ohio River atlas, Cincinnati upstream</option><option value="m1881">1881 Ohio River survey</option>
       <option value="m1882">1882 Franklin County, Indiana</option><option value="m1884">1884 Cincinnati and suburbs</option>
       <option value="m1912">1912 Cincinnati topographic survey</option></optgroup>
     <optgroup label="Historic maps">
@@ -164,7 +164,7 @@ Object.assign(bases, {
   m1847: old([am('a3ad51e9d34f67d2')], '1847 Emerson map, Library of Congress via Allmaps', 15),
   w1856: old([mine('warren1856')], '1856 Warren County map (O Beirne; Byles), Library of Congress via Allmaps', 16),
   c1857: old([mine('clermont1857')], '1857 Clermont County map (Hill; Williams & Dorr), Library of Congress via Allmaps', 15),
-  c1891: old([mine('clermont1891-union')], '1891 Lake atlas of Clermont County, Internet Archive via Allmaps', 15),
+  c1891: old([mine('clermont1891-union'), mine('clermont1891-goshen'), mine('clermont1891-stonelick'), mine('clermont1891-pierce')], '1891 Lake atlas of Clermont County, Internet Archive via Allmaps', 15),
   m1869: old([am('6e2771ebbf2c698e'), am('53b592612a3d8ae7'), am('c673e4adcecedb3b'), am('23fd4fe4f33c665e'), am('4a9af3548448044c'), mw('mosaics/tile/2108'), mine('titus1869-sycamore'), mine('titus1869-anderson'), mine('titus1869-green'), mine('titus1869-colerain'), mine('titus1869-whitewater-miami'), mine('titus1869-harrison'), mine('titus1869-harrison-village')],
     '1869 Titus atlas: David Rumsey Collection (CC BY-NC-SA) via Allmaps; Cincinnati Public Library via Map Warper', 16),
   m1877: old([am('506769bd8587d73c'), am('473021a63d20eefa')], '1877 Upper Ohio River atlas via Allmaps', 16),
