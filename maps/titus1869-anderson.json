@@ -1,0 +1,400 @@
+{
+  "@context": [
+    "http://iiif.io/api/extension/georef/1/context.json",
+    "http://iiif.io/api/presentation/3/context.json"
+  ],
+  "type": "Annotation",
+  "motivation": "georeferencing",
+  "target": {
+    "type": "SpecificResource",
+    "source": {
+      "id": "https://www.davidrumsey.com/luna/servlet/iiif/RUMSEY~8~1~32547~1151917",
+      "type": "ImageService2",
+      "height": 5928,
+      "width": 5001
+    },
+    "selector": {
+      "type": "SvgSelector",
+      "value": "<svg width=\"5001\" height=\"5928\"><polygon points=\"4315,360 3150,800 3050,1020 1900,1040 1150,1330 230,3500 230,4050 400,4600 400,5340 4315,5340\" /></svg>"
+    }
+  },
+  "body": {
+    "type": "FeatureCollection",
+    "transformation": {
+      "type": "polynomial",
+      "options": {
+        "order": 1
+      }
+    },
+    "features": [
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3879,
+            3058
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3220107,
+            39.0879748
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3928,
+            3682
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3225225,
+            39.0724257
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3276,
+            4483
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.345496,
+            39.055118
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2790,
+            3811
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.358372,
+            39.072881
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1735,
+            3019
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.387074,
+            39.0940235
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2333,
+            2881
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.367855,
+            39.095985
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2408,
+            1723
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3618223,
+            39.124526
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2190,
+            3840
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3754903,
+            39.0741722
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1665,
+            3838
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.391976,
+            39.075425
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            967,
+            4689
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.4174697,
+            39.0559979
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            1826,
+            4880
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3923875,
+            39.0491787
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3825,
+            5261
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3327561,
+            39.0345649
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            4062,
+            1211
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.310155,
+            39.133483
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3082,
+            3008
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3462495,
+            39.0913704
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2688,
+            3053
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.358539,
+            39.091464
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3922,
+            4080
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3245627,
+            39.0630795
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2177,
+            3456
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3745267,
+            39.0831436
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2307,
+            1982
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3656655,
+            39.1181345
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            2579,
+            1700
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3567391,
+            39.1246251
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3622,
+            3691
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3322,
+            39.073034
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3433,
+            3977
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.339542,
+            39.06698
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3099,
+            2656
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.3440379,
+            39.0997447
+          ]
+        }
+      },
+      {
+        "type": "Feature",
+        "properties": {
+          "resourceCoords": [
+            3831,
+            4555
+          ]
+        },
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            -84.32916,
+            39.051883
+          ]
+        }
+      }
+    ]
+  }
+}
