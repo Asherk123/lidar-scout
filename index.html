@@ -61,6 +61,12 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
 #modes{display:none;position:absolute;z-index:1002;left:50%;transform:translateX(-50%);bottom:calc(92px + var(--sb));background:var(--bg);border-radius:16px;padding:6px;min-width:170px}
 #modes.open{display:block}#modes button{display:block;width:100%;padding:13px 16px;background:none;border:0;text-align:left;border-radius:11px;font-size:15px}#modes button.on{background:var(--acc);color:#14181c;font-weight:700}
 #bMode{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#who,#code{background:var(--btn);border:0;border-radius:10px;padding:10px;flex:1;min-width:0}
+.pin{width:28px;height:28px;box-sizing:border-box;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px #000a;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px}.pin b{transform:rotate(45deg)}
+#members{display:flex;flex-wrap:wrap;gap:6px}#members:empty{display:none}#members button{background:var(--btn);border:0;border-radius:8px;padding:8px 10px}#members button.on{outline:2px solid var(--acc)}
+.cm{margin-top:5px;padding-left:7px;border-left:2px solid #bbb}
+.leaflet-popup-content input{color:#222;background:#fff;border:1px solid #999;border-radius:6px;width:100%;box-sizing:border-box;margin:8px 0 6px;padding:7px}
+.sheet{max-height:calc(100% - 120px);overflow-y:auto}
 </style></head><body>
 <div id="map"></div><div id="bar"></div><div id="status"></div>
 <button class="fab" id="bSearch" aria-label="Search">⌕</button>
@@ -92,6 +98,10 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
   <label><span>Opacity</span><input id="op" type="range" min="0" max="1" step="0.05" value="1"></label>
   <label><span>Detail</span><input id="gain" type="range" min="0.2" max="3" step="0.1" value="1"></label>
   <label><button id="bExport" type="button">Save pins to a file</button> <button id="bImport" type="button">Import pins</button><input id="fImport" type="file" hidden></label>
+  <label><span>Name</span><input id="who" placeholder="Your name on pins and comments" maxlength="30"></label>
+  <label id="gJoin"><span>Group</span><input id="code" placeholder="Paste an invite"><button id="bJoin" type="button">Join</button></label>
+  <div id="members"></div>
+  <label id="gOn"><span id="gInfo"></span><button id="bSync" type="button">Sync</button><button id="bInvite" type="button">Invite</button><button id="bLeave" type="button">Leave</button></label>
   <small>Tap the map for elevation, land owner and pinning. Lower Opacity to blend LiDAR over the chosen map.</small>
 </div>
 <div id="modes"></div>
@@ -110,6 +120,7 @@ let sayT; const say = (m, ms) => { $('status').textContent = m; clearTimeout(say
 const getJSON = (u, signal) => fetch(u, {signal}).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 
 // ---------- map ----------
+const joinHash = /^#join=(.+)/.exec(location.hash); if (joinHash) history.replaceState(null, '', location.pathname);   // a group invite link; handled once pins are set up
 const view = (location.hash.slice(1) || localStorage.view || '').split(',').map(Number);
 const [lat, lon, z] = view.length === 3 && view.every(isFinite) ? view : [39.09, -84.53, 14];
 const map = L.map('map', {zoomControl: false, maxZoom: 20}).setView([lat, lon], z);
@@ -176,6 +187,11 @@ function shade(mode, z, w, h, res, gain) {
     for (let i = 0; i < g.length; i++) g[i] = 128 + (z[i] - m[i]) * k;
     return g;
   }
+  if (mode === 'micro') {                 // SLRM over a 3 m window at ±0.15 m: faint platforms, cellar dips, plough-softened wall lines. Wants the 1 m or 1.25 ft data
+    const r = Math.max(2, Math.round(3 / res)), m = boxBlur(z, w, h, r), k = 127 * gain / 0.15;
+    for (let i = 0; i < g.length; i++) g[i] = 128 + (z[i] - m[i]) * k;
+    return g;
+  }
   if (mode === 'svf') {                   // sky-view factor: enclosed spots (ditches, cellar holes, sunken roads) go dark
     // ponytail: 8 directions x 6 samples out to 12 px, so the look shifts with zoom; RVT's 16 directions over a fixed 5-10 m is the upgrade
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -229,7 +245,7 @@ function fillDepth(z, w, h) {
 // Closed hollows (cellar holes, wells, privies, borrow pits) and closed rises (mounds, rubble piles) of human scale.
 // ponytail: shape test is bounding-box fill, not true outline shape; open features (wall lines, roadbeds) are not found - read those by eye in SLRM
 function candidates(g) {
-  const {z, ok, w, h, res} = g, out = [], inv = new Float32Array(z.length), MIN = 0.25;
+  const {z, ok, w, h, res} = g, out = [], inv = new Float32Array(z.length), MIN = res < 0.7 ? 0.12 : 0.25;   // the 2019-23 surveys are clean enough to trust 12 cm; older data is noisier
   for (let i = 0; i < z.length; i++) inv[i] = -z[i];
   for (const [kind, d] of [['pit', fillDepth(z, w, h)], ['mound', fillDepth(inv, w, h)]]) {
     const lab = new Uint8Array(w * h), st = new Int32Array(w * h);
@@ -280,6 +296,7 @@ function utmGrid(v, zone) {
   console.assert(shade('svf', flat, 10, 10, 1, 1).every(v => v === 255), 'flat SVF must be white');
   const bump = flat.slice(); bump[55] = 6;
   console.assert(shade('slrm', bump, 10, 10, 1, 1)[55] > 200, 'bump must be bright in SLRM');
+  console.assert(shade('micro', flat, 10, 10, 1, 1)[55] === 128 && shade('micro', bump, 10, 10, 1, 1)[55] === 255, 'micro-relief: flat is mid-gray, a 1 m bump saturates');
   const pit = flat.slice(); pit[55] = 3;
   console.assert(shade('svf', pit, 10, 10, 1, 1)[55] < 100, 'pit must be dark in SVF');
   // detection: a 6x6 m, 1 m deep hole on a gentle slope is one pit; the bare slope has none; a rise is one mound
@@ -461,7 +478,7 @@ async function load() {
 const stale = () => !grid || grid.zoom !== map.getZoom() || grid.pick !== $('src').value || !grid.bounds.contains(map.getBounds().pad(0.15));
 
 // ---------- drawing ----------
-const MODES = [['slrm', 'SLRM'], ['svf', 'SVF'], ['hill', 'Hillshade'], ['slope', 'Slope'], ['find', 'Detect'], ['off', 'Map only']];
+const MODES = [['slrm', 'SLRM'], ['micro', 'Micro'], ['svf', 'SVF'], ['hill', 'Hillshade'], ['slope', 'Slope'], ['find', 'Detect'], ['off', 'Map only']];
 let mode = 0;
 function paint(g0, gray, rings) {
   const {w, h, ok, bounds, name} = g0, c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -698,26 +715,56 @@ $('bLoc').onclick = () => {
   }, () => { stopFollow(); say('Location unavailable', 3000); }, {enableHighAccuracy: true, maximumAge: 2000});
 };
 map.on('dragstart', () => centred = false);
-let pins = [], pending;
-try { const p = JSON.parse(localStorage.pins || '[]'); if (Array.isArray(p)) pins = p.filter(q => q && isFinite(q.lat) && isFinite(q.lon)); } catch {}
+// A pin is {id, lat, lon, note, time, by, mod, comments: [{by, text, time}], del}. A deleted pin stays as a tombstone (del) so the delete reaches the rest of the group.
+let pins = [], pending, openPin;
+const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const okPin = q => q && isFinite(q.lat) && isFinite(q.lon) && Math.abs(q.lat) <= 90;
+const fixPin = q => { q.id = String(q.id || rid()); q.mod = +q.mod || Date.parse(q.time) || 0; q.note = String(q.note || 'Pin').slice(0, 200); if (!Array.isArray(q.comments)) q.comments = []; return q; };
+try { const p = JSON.parse(localStorage.pins || '[]'); if (Array.isArray(p)) pins = p.filter(okPin).map(fixPin); } catch {}
 const save = () => localStorage.pins = JSON.stringify(pins);
-function addPin(p) {
-  const m = L.marker([p.lat, p.lon]).addTo(map), el = document.createElement('div'), del = document.createElement('button');
-  line(el, p.note); line(el, `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.time ? ' — ' + p.time.slice(0, 10) : ''}`); el.append(del);
-  del.textContent = 'Delete'; del.onclick = () => { m.remove(); pins = pins.filter(q => q !== p); save(); };
-  m.bindPopup(el);
+const pinLayer = L.layerGroup().addTo(map), markers = new Map();
+const touch = q => { q.mod = Date.now(); save(); renderPins(); sync(); };
+function pinPopup(q) {
+  const el = document.createElement('div'), box = document.createElement('input'), add = document.createElement('button'), del = document.createElement('button');
+  line(el, q.note).style.fontWeight = 700;
+  line(el, [q.by, q.time && q.time.slice(0, 10), q.lat.toFixed(5) + ', ' + q.lon.toFixed(5)].filter(Boolean).join(' — '));
+  for (const c of q.comments) line(el, (c.by || 'Someone') + ': ' + c.text).className = 'cm';
+  box.placeholder = 'Add a note or comment'; box.maxLength = 300; add.textContent = 'Add'; del.textContent = 'Delete pin';
+  add.onclick = () => { const t = box.value.trim(); if (!t) return; q.comments.push({by: $('who').value.trim(), text: t, time: new Date().toISOString()}); openPin = q.id; touch(q); };
+  del.onclick = () => { q.del = true; touch(q); };
+  el.append(box, add, ' ', del); return el;
 }
-pins.forEach(addPin);
+let only = null;   // member whose pins are shown alone; null = everyone
+const hue = name => name ? [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7) : 210;
+function pinIcon(by) {
+  const el = document.createElement('div'), b = document.createElement('b'); el.className = 'pin'; el.style.background = 'hsl(' + hue(by) + ' 65% 42%)'; b.textContent = (by || '•')[0].toUpperCase(); el.append(b);
+  return L.divIcon({className: '', html: el, iconSize: [28, 28], iconAnchor: [14, 34], popupAnchor: [0, -32]});
+}
+function renderPins() {
+  const open = openPin || ([...markers].find(e => e[1].isPopupOpen()) || [])[0], who = new Map(); openPin = null;
+  pinLayer.clearLayers(); markers.clear();
+  for (const q of pins) if (!q.del) {
+    const by = q.by || ''; who.set(by, (who.get(by) || 0) + 1);
+    if (only !== null && by !== only) continue;
+    const m = L.marker([q.lat, q.lon], {icon: pinIcon(by)}).bindPopup(() => pinPopup(q), {maxWidth: 270}).addTo(pinLayer); markers.set(q.id, m); if (q.id === open) m.openPopup();
+  }
+  $('members').textContent = '';
+  if (who.size > 1 || only !== null) for (const [by, n] of who) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = (by || 'No name') + ' ' + n; b.style.borderLeft = '6px solid hsl(' + hue(by) + ' 65% 42%)'; b.classList.toggle('on', only === by);
+    b.onclick = () => { only = only === by ? null : by; renderPins(); }; $('members').append(b);
+  }
+}
+renderPins();
 const askPin = ll => { pending = ll; $('note').value = ''; $('dlg').returnValue = ''; $('dlg').showModal(); };
 map.on('contextmenu', e => askPin(e.latlng));
 $('bPin').onclick = () => askPin(map.getCenter());
 $('dlg').onclose = () => {
   if ($('dlg').returnValue !== 'ok') return;
-  const p = {lat: pending.lat, lon: pending.lng, note: $('note').value.trim() || 'Possible structure', time: new Date().toISOString()}; pins.push(p); save(); addPin(p);
+  const p = fixPin({lat: pending.lat, lon: pending.lng, note: $('note').value.trim() || 'Possible structure', time: new Date().toISOString(), by: $('who').value.trim()}); pins.push(p); touch(p);
 };
 $('bExport').onclick = () => {
-  if (!pins.length) return say('No pins to export yet', 3000);
-  const json = JSON.stringify({type: 'FeatureCollection', features: pins.map(p => ({type: 'Feature', geometry: {type: 'Point', coordinates: [p.lon, p.lat]}, properties: {note: p.note, time: p.time}}))}, null, 1);
+  if (!pins.some(p => !p.del)) return say('No pins to save yet', 3000);
+  const json = JSON.stringify({type: 'FeatureCollection', features: pins.filter(p => !p.del).map(p => ({type: 'Feature', geometry: {type: 'Point', coordinates: [p.lon, p.lat]}, properties: {note: p.note, time: p.time, by: p.by, id: p.id, comments: p.comments}}))}, null, 1);
   const name = 'lidar-scout-pins-' + new Date().toISOString().slice(0, 10) + '.geojson';
   if (native && native.save) return native.save(name, json);      // system "save to" picker: Downloads, Drive…
   if (native) return native.share(json, 'LiDAR Scout pins');       // older shell: text through the share sheet
@@ -731,13 +778,79 @@ $('fImport').onchange = async () => {
     let n = 0;
     for (const ft of JSON.parse(await f.text()).features) {
       if (!ft.geometry || ft.geometry.type !== 'Point') continue;
-      const [lon, lat] = ft.geometry.coordinates, pr = ft.properties || {}, q = {lat: +lat, lon: +lon, note: String(pr.note || pr.name || 'Imported pin').slice(0, 200), time: pr.time};
-      if (!isFinite(q.lat) || !isFinite(q.lon) || Math.abs(q.lat) > 90 || pins.some(o => o.lat === q.lat && o.lon === q.lon && o.note === q.note)) continue;
-      pins.push(q); addPin(q); n++;
+      const [lon, lat] = ft.geometry.coordinates, pr = ft.properties || {}, q = {lat: +lat, lon: +lon, note: String(pr.note || pr.name || 'Imported pin').slice(0, 200), time: pr.time, by: pr.by, id: pr.id, comments: pr.comments};
+      if (!okPin(q) || pins.some(o => o.id === q.id || (o.lat === q.lat && o.lon === q.lon && o.note === q.note))) continue;
+      pins.push(fixPin(q)); n++;
     }
-    save(); say(n + ' pin' + (n === 1 ? '' : 's') + ' imported', 4000);
+    save(); renderPins(); sync(); say(n + ' pin' + (n === 1 ? '' : 's') + ' imported', 4000);
   } catch { say('That file is not a pins file', 4000); }
 };
+// ---------- family group: everyone's pins and comments live in one file (pins.json) in a private GitHub repository ----------
+// An invite carries a token that can read and write that one repository, so it is only for people you trust. Nothing here is sent anywhere unless a group is joined.
+const b64 = t => btoa(Array.from(new TextEncoder().encode(t), c => String.fromCharCode(c)).join('')), unb64 = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const normPin = q => ({id: q.id, lat: q.lat, lon: q.lon, note: q.note, time: q.time, by: q.by, mod: q.mod, del: q.del || undefined, comments: (q.comments || []).map(c => ({by: c.by, text: String(c.text).slice(0, 300), time: c.time}))});
+function mergePins(a, b) {   // union by id: the newer edit wins the pin's own fields, comments from both sides are kept. Fixed field and pin order, so equal sets compare equal as JSON
+  const out = new Map();
+  for (const q of [...a, ...b]) {
+    const o = out.get(q.id), n = normPin(q);
+    if (!o) { out.set(q.id, n); continue; }
+    const cs = new Map([...o.comments, ...n.comments].map(c => [c.time + '|' + c.by + '|' + c.text, c]));
+    out.set(q.id, {...(n.mod > o.mod ? n : o), comments: [...cs.values()].sort((x, y) => x.time < y.time ? -1 : x.time > y.time ? 1 : 0)});
+  }
+  return [...out.values()].sort((x, y) => x.id < y.id ? -1 : 1);
+}
+(() => {
+  const A = {id: 'a', lat: 1, lon: 2, note: 'old', mod: 1, comments: [{by: 'x', text: 'one', time: '1'}]}, B = {id: 'a', lon: 2, lat: 1, note: 'new', mod: 2, comments: [{by: 'y', text: 'two', time: '2'}]}, C = {id: 'b', lat: 3, lon: 4, note: 'c', mod: 1, del: true};
+  const m = mergePins([A, C], [B]);
+  console.assert(m.length === 2 && m[0].note === 'new' && m[0].comments.length === 2 && m[1].del, 'merge keeps the newer note, both comments and the tombstone');
+  console.assert(JSON.stringify(m) === JSON.stringify(mergePins([B], [C, A])), 'merge does not depend on order');
+})();
+let group = null, syncing = false, again = false;
+try { group = JSON.parse(localStorage.group || 'null'); } catch {}
+async function sync(loud) {
+  if (!group) return; if (syncing) { again = true; return; } syncing = true;
+  const url = 'https://api.github.com/repos/' + group.repo + '/contents/pins.json', headers = {Authorization: 'Bearer ' + group.token, Accept: 'application/vnd.github+json'}, key = l => JSON.stringify(mergePins(l, []));
+  try {
+    for (let t = 0; t < 4; t++) {       // read, merge, write back; if someone else wrote in between (409), go round again
+      const r = await fetch(url, {headers, cache: 'no-store'});
+      if (!r.ok) throw new Error([401, 403, 404].includes(r.status) ? 'This group invite no longer works' : 'Group sync failed (' + r.status + ')');
+      const cur = await r.json(), remote = JSON.parse(unb64(cur.content) || '[]').filter(okPin).map(fixPin), merged = mergePins(pins, remote);
+      if (key(merged) !== key(pins)) { pins = merged; save(); renderPins(); }
+      if (key(merged) === key(remote)) break;
+      const w = await fetch(url, {method: 'PUT', headers, body: JSON.stringify({message: 'pins', content: b64(JSON.stringify(merged)), sha: cur.sha})});
+      if (w.ok) break;
+      if (w.status !== 409 && w.status !== 422) throw new Error('Group save failed (' + w.status + ')');
+    }
+    if (loud) say('Group synced — ' + pins.filter(q => !q.del).length + ' pins', 3000);
+  } catch (e) { say(e instanceof TypeError ? 'Offline — pins will sync when you are back online' : e.message, 5000); }
+  finally { syncing = false; if (again) { again = false; sync(); } }
+}
+const showGroup = () => { $('gOn').style.display = group ? '' : 'none'; $('gJoin').style.display = group ? 'none' : ''; if (group) $('gInfo').textContent = 'Group on'; };
+function join(text) {
+  if (!$('who').value.trim()) {     // everyone in a group goes by a name
+    $('code').value = text.trim(); $('layers').classList.add('open'); $('bLayers').classList.add('on'); $('who').focus();
+    return say('Type your name, then tap Join', 6000);
+  }
+  localStorage.who = $('who').value.trim();
+  let v = text.trim().replace(/^[^]*join=/, '').split(/\s/)[0];
+  try { if (v.startsWith('LS1.')) v = unb64(v.slice(4).replace(/-/g, '+').replace(/_/g, '/')); } catch { v = ''; }
+  const m = /^([\w.-]+\/[\w.-]+)#([\w-]{20,})$/.exec(v);
+  if (!m) return say('That is not a group invite', 4000);
+  group = {repo: m[1], token: m[2]}; localStorage.group = JSON.stringify(group); $('code').value = ''; showGroup(); sync(true);
+}
+$('bJoin').onclick = () => join($('code').value);
+$('bSync').onclick = () => sync(true);
+$('bLeave').onclick = () => { group = null; localStorage.removeItem('group'); showGroup(); say('Left the group — your pins stay on this device', 4000); };
+$('bInvite').onclick = async () => {
+  const code = 'LS1.' + b64(group.repo + '#' + group.token).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const text = 'Join our LiDAR Scout group.\n\niPhone or computer — open this link:\nhttps://asherk123.github.io/lidar-scout/#join=' + code + '\n\nAndroid app — Layers, Group, paste this and tap Join:\n' + code;
+  try { if (native) native.share(text, 'LiDAR Scout group invite'); else if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); say('Invite copied', 3000); } } catch {}
+};
+$('who').value = localStorage.who || ''; $('who').onchange = () => localStorage.who = $('who').value.trim();
+showGroup(); if (joinHash) join(joinHash[1]); else sync();
+setInterval(() => document.hidden || sync(), 60000);
+document.addEventListener('visibilitychange', () => document.hidden || sync());
+
 // ---------- 3D: the loaded elevation as a lit mesh wearing the current relief; one finger orbits, two fingers zoom ----------
 var lastCanvas;
 const cam = {az: 0.5, tilt: 0.75, dist: 1.1}; let gl3 = null;
