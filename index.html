@@ -162,7 +162,7 @@ const mine = name => 'https://allmaps.xyz/{z}/{x}/{y}.png?url=' + encodeURICompo
 const old = (urls, attribution, maxNativeZoom) => L.layerGroup([L.tileLayer(bases.sat._url, bases.sat.options), ...urls.map(u => L.tileLayer(u, {maxZoom: 20, maxNativeZoom, minZoom: 10, attribution}))]);
 Object.assign(bases, {
   m1847: old([am('a3ad51e9d34f67d2')], '1847 Emerson map, Library of Congress via Allmaps', 15),
-  m1869: old([am('6e2771ebbf2c698e'), am('53b592612a3d8ae7'), am('c673e4adcecedb3b'), am('23fd4fe4f33c665e'), am('4a9af3548448044c'), mw('mosaics/tile/2108'), mine('titus1869-sycamore'), mine('titus1869-anderson'), mine('titus1869-green')],
+  m1869: old([am('6e2771ebbf2c698e'), am('53b592612a3d8ae7'), am('c673e4adcecedb3b'), am('23fd4fe4f33c665e'), am('4a9af3548448044c'), mw('mosaics/tile/2108'), mine('titus1869-sycamore'), mine('titus1869-anderson'), mine('titus1869-green'), mine('titus1869-colerain')],
     '1869 Titus atlas: David Rumsey Collection (CC BY-NC-SA) via Allmaps; Cincinnati Public Library via Map Warper', 16),
   m1877: old([am('506769bd8587d73c'), am('473021a63d20eefa')], '1877 Upper Ohio River atlas via Allmaps', 16),
   m1881: old([am('3edc64f7c90039e3'), am('9fe81f8d2338aa21')], '1881 Ohio River survey via Allmaps', 15),
