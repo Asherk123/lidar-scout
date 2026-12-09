@@ -80,6 +80,11 @@ dialog button[value=ok]{background:var(--acc);color:#14181c}
 <div class="sheet" id="layers">
   <label><span>Map</span><select id="base">
     <option value="sat">Satellite</option>
+    <optgroup label="Old maps with landowners and buildings (partial coverage)">
+      <option value="m1847">1847 Hamilton County (owners, mills)</option><option value="m1869">1869 Hamilton County atlas (some townships)</option>
+      <option value="m1877">1877 Ohio River atlas, Cincinnati upstream</option><option value="m1881">1881 Ohio River survey</option>
+      <option value="m1882">1882 Franklin County, Indiana</option><option value="m1884">1884 Cincinnati and suburbs</option>
+      <option value="m1912">1912 Cincinnati topographic survey</option></optgroup>
     <optgroup label="Historic maps">
       <option value="h1">USGS topo, before 1930</option><option value="h2">USGS topo, 1930–1970</option>
       <option value="oh15">Ohio 15-minute topo (c.1900–1950)</option></optgroup>
@@ -150,6 +155,19 @@ const bases = {
 };
 for (const n of [8, 7, 6, 5, 4, 3, 2, 0]) bases['a' + n] = dyn(q => `${CAGIS}/export?${q}&layers=show:${n}`, 'Hamilton County CAGIS historic aerials');
 bases.sat.addTo(map);
+// Old maps that volunteers have pinned to the ground (Allmaps, Map Warper). Each covers a limited area, so they sit on top of the satellite view, which shows through wherever a sheet has no coverage.
+const am = id => 'https://allmaps.xyz/maps/' + id + '/{z}/{x}/{y}.png', mw = path => 'https://mapwarper.net/' + path + '/{z}/{x}/{y}.png';
+const old = (urls, attribution, maxNativeZoom) => L.layerGroup([L.tileLayer(bases.sat._url, bases.sat.options), ...urls.map(u => L.tileLayer(u, {maxZoom: 20, maxNativeZoom, minZoom: 10, attribution}))]);
+Object.assign(bases, {
+  m1847: old([am('a3ad51e9d34f67d2')], '1847 Emerson map, Library of Congress via Allmaps', 15),
+  m1869: old([am('6e2771ebbf2c698e'), am('53b592612a3d8ae7'), am('c673e4adcecedb3b'), am('23fd4fe4f33c665e'), am('4a9af3548448044c'), mw('mosaics/tile/2108')],
+    '1869 Titus atlas: David Rumsey Collection (CC BY-NC-SA) via Allmaps; Cincinnati Public Library via Map Warper', 16),
+  m1877: old([am('506769bd8587d73c'), am('473021a63d20eefa')], '1877 Upper Ohio River atlas via Allmaps', 16),
+  m1881: old([am('3edc64f7c90039e3'), am('9fe81f8d2338aa21')], '1881 Ohio River survey via Allmaps', 15),
+  m1882: old([am('0469faacaf7e19e4'), am('01257efabab93043')], '1882 Franklin County atlas via Allmaps', 15),
+  m1884: old([mw('maps/tile/85776')], '1884 Moessinger & Bertsch via Map Warper', 15),
+  m1912: old([mw('mosaics/tile/2146')], '1912 Cincinnati topographic survey, Cincinnati Public Library via Map Warper', 17)
+});
 $('base').onchange = () => { Object.values(bases).forEach(b => b.remove()); bases[$('base').value].addTo(map); };
 const pane = map.createPane('relief'); pane.style.zIndex = 350;
 // roads + place names drawn above both the base map and the LiDAR, like a "hybrid" map
